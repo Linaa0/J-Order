@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "test": "jest --passWithNoTests",
@@ -19,7 +19,8 @@
     "generate:icons": "node scripts/generate-icons.mjs",
     "app:run": "node scripts/run-app.js",
     "db:reset": "ts-node --project tsconfig.seed.json scripts/reset-to-fresh.ts",
-    "i18n:check": "node scripts/check-i18n.mjs"
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "10.2.9",
