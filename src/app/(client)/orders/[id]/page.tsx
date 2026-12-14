@@ -2,13 +2,17 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useLivePolling } from '@/hooks/useLivePolling'
-import { MapPin, Calendar, Printer, Phone } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { MapPin, Calendar, Printer, MessageCircle, CheckCircle2 } from 'lucide-react'
+import { useTranslations, useLocale } from 'next-intl'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { StatusBadge, PaymentBadge } from '@/components/ui/Badge'
-import { PRODUCT_LABELS, ORDER_STATUS_LABELS } from '@/lib/order-utils'
+import { PRODUCT_LABELS } from '@/lib/order-utils'
 import { formatDate, formatDateTime } from '@/lib/utils'
+import { OrderTimeline } from '@/components/orders/OrderTimeline'
+import { WhatsAppOrderButton } from '@/components/orders/WhatsAppOrderButton'
+import { CustomerOrderActions } from '@/components/orders/CustomerOrderActions'
+import { COMPANY_WHATSAPP_NUMBER, buildWhatsAppLink, formatWhatsAppNumber } from '@/lib/whatsapp'
 import type { OrderWithDetails } from '@/types'
 
 const STATUS_STEPS = [
@@ -26,7 +30,9 @@ export default function OrderDetailPage() {
   const tCommon = useTranslations('common')
   const tPayment = useTranslations('payment')
   const tp = useTranslations('products')
-  const tStatus = useTranslations('status')
+  const tWhatsapp = useTranslations('whatsapp')
+  const tHistory = useTranslations('history')
+  const locale = useLocale()
   const [order, setOrder] = useState<OrderWithDetails | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -94,6 +100,27 @@ export default function OrderDetailPage() {
           </div>
         </Card>
 
+        {order.status !== 'CANCELLED' && (
+          <Card className="p-5 space-y-3">
+            {order.whatsappSentAt ? (
+              <>
+                <p className="flex items-center gap-2 text-sm font-medium text-navy-900">
+                  <CheckCircle2 size={16} className="text-green-600" aria-hidden="true" />
+                  {tWhatsapp('sentOn', { date: formatDateTime(order.whatsappSentAt, locale) })}
+                </p>
+                <WhatsAppOrderButton order={order} labelKey="openChat" variant="outline" onSent={fetchOrder} />
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-gray-600">{tWhatsapp('sendOrderHint')}</p>
+                <WhatsAppOrderButton order={order} onSent={fetchOrder} />
+              </>
+            )}
+          </Card>
+        )}
+
+        <CustomerOrderActions order={order} onUpdated={fetchOrder} />
+
         <Card className="p-5">
           <h2 className="text-base font-semibold text-navy-900 mb-4">{t('deliveryProgress')}</h2>
           <div className="relative">
@@ -124,31 +151,11 @@ export default function OrderDetailPage() {
           <p className="text-sm text-gray-500 mt-4">{t('estimatedDelivery')} {formatDate(order.preferredDate)}</p>
         </Card>
 
-        {order.statusHistory.length > 0 && (
-          <Card className="p-5">
-            <h2 className="text-base font-semibold text-navy-900 mb-4">{t('timeline')}</h2>
-            <div className="space-y-4">
-              {order.statusHistory.slice().reverse().map((h, index) => {
-                const isLatest = index === 0
-                return (
-                  <div key={h.id} className="flex gap-3">
-                    <div className="flex flex-col items-center">
-                      <div className={`w-3 h-3 rounded-full ${isLatest ? 'bg-orange-600' : 'bg-gray-300'}`} />
-                      {index < order.statusHistory.length - 1 && <div className="w-px h-full bg-gray-200 mt-1" />}
-                    </div>
-                    <div className="flex-1 pb-4">
-                      <p className={`text-sm font-medium ${isLatest ? 'text-navy-900' : 'text-gray-600'}`}>
-                        {tStatus.has(h.newStatus) ? tStatus(h.newStatus) : (ORDER_STATUS_LABELS[h.newStatus] ?? h.newStatus)}
-                      </p>
-                      {h.reason && <p className="text-sm text-gray-500 mt-1">{h.reason}</p>}
-                      <p className="text-xs text-gray-400 mt-1">{formatDateTime(h.createdAt)}</p>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </Card>
-        )}
+        <Card className="p-5">
+          <h2 className="text-base font-semibold text-navy-900">{tHistory('title')}</h2>
+          <p className="text-sm text-gray-500 mt-1 mb-4">{tHistory('subtitle')}</p>
+          <OrderTimeline order={order} />
+        </Card>
 
         {(order.assignedTo || order.truckCapacity) && (
           <Card className="p-5">
@@ -237,12 +244,17 @@ export default function OrderDetailPage() {
           <div className="flex items-center gap-3">
             <div className="flex-1">
               <p className="text-sm text-gray-600">{t('contactSupport')}</p>
-              <p className="text-sm font-medium text-navy-900 mt-1">+250 788 123 456</p>
+              <p className="text-sm font-medium text-navy-900 mt-1">{formatWhatsAppNumber()}</p>
             </div>
-            <Button size="sm" className="h-9">
-              <Phone size={16} className="mr-2" />
-              {t('contact')}
-            </Button>
+            <a
+              href={buildWhatsAppLink(COMPANY_WHATSAPP_NUMBER, order.orderNumber)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg border border-gray-300 bg-white text-sm font-medium text-navy-900 hover:bg-gray-50"
+            >
+              <MessageCircle size={16} aria-hidden="true" />
+              {tWhatsapp('chatWithUs')}
+            </a>
           </div>
         </Card>
       </div>

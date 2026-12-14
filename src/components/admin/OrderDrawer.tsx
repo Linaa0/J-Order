@@ -12,7 +12,10 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { OrderStatusPill, PaymentStatusPill } from '@/components/admin/DashboardOverview'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
+import { MessageCircle } from 'lucide-react'
+import { OrderTimeline, type TimelineOrder } from '@/components/orders/OrderTimeline'
+import { buildWhatsAppLink, orderTrackingUrl, toWhatsAppDigits } from '@/lib/whatsapp'
 
 interface StatusHistoryItem {
   id: string
@@ -61,6 +64,11 @@ interface OrderDrawerData {
     totalPrice: number
   }>
   statusHistory?: StatusHistoryItem[]
+  paymentHistory?: TimelineOrder['paymentHistory']
+  whatsappSentAt?: string | null
+  customerConfirmedDeliveryAt?: string | null
+  customerReportedPaymentAt?: string | null
+  customerPaymentNote?: string | null
 }
 
 interface StaffOption {
@@ -90,6 +98,9 @@ export function OrderDrawer({
   const tPayment = useTranslations('payment')
   const tCommon = useTranslations('common')
   const tProducts = useTranslations('products')
+  const tWhatsapp = useTranslations('whatsapp')
+  const tHistory = useTranslations('history')
+  const tStatus = useTranslations('status')
   const locale = useLocale()
 
   const [order, setOrder] = useState<OrderDrawerData | null>(null)
@@ -395,6 +406,36 @@ export function OrderDrawer({
               {/* TAB 1: DETAILS */}
               {activeTab === 'details' && (
                 <div className="space-y-5">
+                  {/* WhatsApp Card */}
+                  <Card className="p-4 border border-gray-200/80 rounded-xl bg-white shadow-xs space-y-3">
+                    <p className="flex items-center gap-2 text-sm text-navy-900">
+                      <MessageCircle className="w-4 h-4 text-gray-500 shrink-0" aria-hidden="true" />
+                      {order.whatsappSentAt
+                        ? tWhatsapp('sentOn', { date: formatDateTime(order.whatsappSentAt, locale) })
+                        : tWhatsapp('notSent')}
+                    </p>
+                    {toWhatsAppDigits(order.client?.phone) && (
+                      <a
+                        href={buildWhatsAppLink(
+                          toWhatsAppDigits(order.client?.phone) as string,
+                          tWhatsapp('customerUpdateMessage', {
+                            name: order.client?.name || tWhatsapp('customerFallbackName'),
+                            orderNumber: order.orderNumber,
+                            status: tStatus.has(order.status as never) ? tStatus(order.status as never) : order.status,
+                            payment: tPayment.has(order.paymentStatus as never) ? tPayment(order.paymentStatus as never) : order.paymentStatus,
+                            link: orderTrackingUrl(order.id),
+                          })
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex w-full items-center justify-center gap-2 h-10 px-4 rounded-lg border border-gray-300 bg-white text-sm font-medium text-navy-900 hover:bg-gray-50"
+                      >
+                        <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                        {tWhatsapp('messageCustomer')}
+                      </a>
+                    )}
+                  </Card>
+
                   {/* Secondary Details Card */}
                   <Card className="p-4 border border-gray-200/80 rounded-xl bg-white shadow-xs space-y-3">
                     <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">
@@ -485,34 +526,12 @@ export function OrderDrawer({
                     </div>
                   </Card>
 
-                  {/* Status History Card */}
+                  {/* Order History Card */}
                   <Card className="p-4 border border-gray-200/80 rounded-xl bg-white shadow-xs space-y-3">
                     <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                      {t('statusHistory')}
+                      {tHistory('title')}
                     </h3>
-                    {order.statusHistory && order.statusHistory.length > 0 ? (
-                      <div className="relative pl-4 border-l-2 border-gray-200 space-y-4">
-                        {order.statusHistory.map((sh) => (
-                          <div key={sh.id} className="relative text-xs">
-                            <div className="absolute -left-[21px] top-1 w-2.5 h-2.5 rounded-full bg-navy-900 ring-4 ring-white" />
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-navy-900">{sh.newStatus}</span>
-                              <span className="text-gray-400 text-[10px]">({formatLocaleDate(sh.createdAt)})</span>
-                            </div>
-                            {sh.user?.name && (
-                              <p className="text-gray-500 mt-0.5">by {sh.user.name}</p>
-                            )}
-                            {sh.reason && (
-                              <p className="text-gray-600 mt-1 italic bg-gray-50 p-1.5 rounded border border-gray-100">
-                                {sh.reason}
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-gray-400 py-2">{t('noStatusHistory')}</p>
-                    )}
+                    <OrderTimeline order={order as TimelineOrder} showNames />
                   </Card>
                 </div>
               )}

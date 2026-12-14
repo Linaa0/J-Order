@@ -12,6 +12,7 @@ import { useOrderStore } from '@/store/orderStore'
 import { useOfflineSync } from '@/hooks/useOfflineOrders'
 import { validateRwandaTin } from '@/lib/order-utils'
 import { toast } from 'sonner'
+import { WhatsAppOrderButton, type WhatsAppOrderSummary } from '@/components/orders/WhatsAppOrderButton'
 
 const PRODUCT_IDS = [
   'GAS_REFILL',
@@ -30,10 +31,12 @@ export default function NewOrderPage() {
   const t = useTranslations('order')
   const tp = useTranslations('products')
   const tCommon = useTranslations('common')
+  const tWhatsapp = useTranslations('whatsapp')
 
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [orderNumber, setOrderNumber] = useState('')
+  const [createdOrder, setCreatedOrder] = useState<WhatsAppOrderSummary | null>(null)
   const [guestPhone, setGuestPhone] = useState('')
   const [tin, setTin] = useState('')
   const [tinError, setTinError] = useState('')
@@ -117,6 +120,7 @@ export default function NewOrderPage() {
         return
       }
       setOrderNumber(data.data.orderNumber)
+      setCreatedOrder(data.data as WhatsAppOrderSummary)
       setSubmitted(true)
       reset()
     } catch {
@@ -150,8 +154,21 @@ export default function NewOrderPage() {
             {orderNumber}
           </p>
           <div className="space-y-3">
-            <Button className="w-full" onClick={() => router.push('/orders')}>
-              {t('viewOrders')}
+            {createdOrder && (
+              <>
+                <p className="text-sm text-gray-600">{tWhatsapp('sendOrderHint')}</p>
+                <WhatsAppOrderButton
+                  order={createdOrder}
+                  onSent={() => router.push(`/orders/${createdOrder.id}`)}
+                />
+              </>
+            )}
+            <Button
+              variant={createdOrder ? 'outline' : 'primary'}
+              className="w-full"
+              onClick={() => router.push(createdOrder ? `/orders/${createdOrder.id}` : '/orders')}
+            >
+              {createdOrder ? t('trackOrder') : t('viewOrders')}
             </Button>
             <Button variant="outline" className="w-full" onClick={() => router.push('/order/new')}>
               {t('placeAnother')}

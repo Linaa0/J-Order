@@ -143,6 +143,10 @@ model Order {
   isGuestOrder       Boolean       @default(false)
   guestPhone         String?
   syncedAt           DateTime?
+  whatsappSentAt              DateTime? @map("whatsapp_sent_at")
+  customerConfirmedDeliveryAt DateTime? @map("customer_confirmed_delivery_at")
+  customerReportedPaymentAt   DateTime? @map("customer_reported_payment_at")
+  customerPaymentNote         String?   @map("customer_payment_note")
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 

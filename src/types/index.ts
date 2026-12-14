@@ -33,6 +33,10 @@ export interface OrderWithDetails {
   preferredTime: string
   notes: string | null
   cancellationReason: string | null
+  whatsappSentAt?: Date | string | null
+  customerConfirmedDeliveryAt?: Date | string | null
+  customerReportedPaymentAt?: Date | string | null
+  customerPaymentNote?: string | null
   createdAt: Date
   updatedAt: Date
   client: { id: string; name: string | null; phone: string | null; email?: string | null }

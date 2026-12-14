@@ -29,6 +29,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
             user: { select: { id: true, name: true, role: true } },
           },
         },
+        paymentHistory: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            recorder: { select: { id: true, name: true } },
+          },
+        },
       },
     })
 
