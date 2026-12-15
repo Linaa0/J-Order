@@ -16,6 +16,7 @@ import {
   timestamp,
   uniqueIndex,
   varchar,
+  customType,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import {
@@ -60,6 +61,7 @@ const updatedAt = () => ts('updated_at').notNull().defaultNow();
 const money = (name: string) => numeric(name, { precision: 14, scale: 2 });
 const weight = (name: string) => numeric(name, { precision: 12, scale: 3 });
 const coord = (name: string) => numeric(name, { precision: 9, scale: 6 });
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 /** CHECK (col IN (...)) built from the shared enum lists. */
 function inList(col: AnyPgColumn, values: readonly string[]): SQL {
@@ -127,6 +129,8 @@ export const users = pgTable(
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: ts('locked_until'),
     mustChangePassword: boolean('must_change_password').notNull().default(false),
+    /** UI language: rw, en, fr or sw. */
+    preferredLanguage: varchar('preferred_language', { length: 5 }).notNull().default('rw'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -157,7 +161,7 @@ export const verificationTokens = pgTable(
   {
     id: serial('id').primaryKey(),
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    purpose: varchar('purpose', { length: 30 }).notNull().$type<'EMAIL_VERIFY' | 'PASSWORD_RESET'>(),
+    purpose: varchar('purpose', { length: 30 }).notNull().$type<'EMAIL_VERIFY' | 'PASSWORD_RESET' | 'PHONE_RESET'>(),
     tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
     expiresAt: ts('expires_at').notNull(),
     usedAt: ts('used_at'),
@@ -370,6 +374,10 @@ export const orders = pgTable(
     reviewedAt: ts('reviewed_at'),
     deliveredAt: ts('delivered_at'),
     createdById: integer('created_by_id').references(() => users.id),
+    /** When the customer sent this order to the company on WhatsApp. */
+    whatsappSentAt: ts('whatsapp_sent_at'),
+    /** The customer's own confirmation that the order arrived (shown in the shared order history). */
+    customerConfirmedDeliveryAt: ts('customer_confirmed_delivery_at'),
     idempotencyKey: varchar('idempotency_key', { length: 80 }).unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -800,4 +808,18 @@ export const companySettings = pgTable('company_settings', {
   value: jsonb('value').notNull(),
   updatedById: integer('updated_by_id').references(() => users.id),
   updatedAt: updatedAt(),
+});
+
+/* ------------------------------------------------------------------ files */
+
+/**
+ * Uploaded images (product photos, branding, proof of delivery) kept in the
+ * database. Used on serverless hosting (Vercel), where the disk is not kept.
+ */
+export const storedFiles = pgTable('stored_files', {
+  path: varchar('path', { length: 200 }).primaryKey(),
+  mimeType: varchar('mime_type', { length: 40 }).notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  data: bytea('data').notNull(),
+  createdAt: createdAt(),
 });

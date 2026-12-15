@@ -126,7 +126,7 @@ adminProductsRouter.post('/:id/image', requirePermission('products.manage'), upl
   const a = authOf(req);
   const id = parse(idParam, req.params.id);
   if (!req.file) throw badRequest('Choose an image to upload.');
-  const path = saveImage(req.file.buffer, 'products');
+  const path = await saveImage(req.file.buffer, 'products');
   await withTx(async (tx) => {
     const [p] = await tx.update(products).set({ imagePath: path, updatedAt: new Date() }).where(eq(products.id, id)).returning();
     if (!p) throw notFound('Product');

@@ -1,4 +1,5 @@
 import { z, type ZodType } from 'zod';
+import { normalizePhone } from '@jgo/shared';
 import { badRequest } from './errors';
 
 /** Parses input with a Zod schema; throws a 400 with field-level messages. */
@@ -27,11 +28,12 @@ export const decimalString = (opts: { min?: number; max?: number; scale?: number
     .refine((v) => opts.min === undefined || Number(v) >= opts.min, { message: `Must be at least ${opts.min}` })
     .refine((v) => opts.max === undefined || Number(v) <= opts.max, { message: `Must be at most ${opts.max}` });
 
+/** Accepts 0788 123 456, 788123456, +250 788 123 456… and stores +250788123456. */
 export const phoneSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/[\s-]/g, ''))
-  .refine((v) => /^\+?\d{9,15}$/.test(v), { message: 'Enter a valid phone number, e.g. +250 78X XXX XXX' });
+  .refine((v) => normalizePhone(v) !== null, { message: 'Enter a valid phone number, e.g. 0788 123 456' })
+  .transform((v) => normalizePhone(v)!);
 
 export const optionalText = (max: number) =>
   z

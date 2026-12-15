@@ -10,3 +10,5 @@ export * from './routing';
 export * from './grouping';
 export * from './payments';
 export * from './numbering';
+export * from './phone';
+export * from './i18n';

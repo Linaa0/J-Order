@@ -10,6 +10,7 @@ import {
   users,
 } from '../db/schema';
 import { config } from '../config';
+import { smsConfigured } from './messaging';
 
 type Severity = 'info' | 'success' | 'warning' | 'error';
 
@@ -97,7 +98,7 @@ async function queueOutbound(
   contact: { phone?: string | null; email?: string | null },
 ) {
   const channels: { channel: NotificationChannel; recipient: string | null | undefined; configured: boolean }[] = [
-    { channel: 'SMS', recipient: contact.phone, configured: config.SMS_PROVIDER !== 'none' },
+    { channel: 'SMS', recipient: contact.phone, configured: smsConfigured() },
     { channel: 'EMAIL', recipient: contact.email, configured: config.EMAIL_PROVIDER !== 'none' && !!config.SMTP_URL },
     { channel: 'WHATSAPP', recipient: contact.phone, configured: config.WHATSAPP_PROVIDER !== 'none' },
   ];

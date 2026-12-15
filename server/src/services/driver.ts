@@ -196,8 +196,8 @@ export async function completeStop(tx: Executor, actor: AuthContext, deliveryId:
   if (input.outcome === 'DELIVERED') {
     if (!input.recipientName?.trim()) throw badRequest('Enter the name of the person who received the delivery.');
     if (input.customerConfirmed !== true) throw badRequest('The customer must confirm receipt before the stop can be marked delivered.');
-    const signaturePath = input.signatureDataUrl ? saveDataUrlImage(input.signatureDataUrl, 'pod') : null;
-    const photoPath = input.photoDataUrl ? saveDataUrlImage(input.photoDataUrl, 'pod') : null;
+    const signaturePath = input.signatureDataUrl ? await saveDataUrlImage(input.signatureDataUrl, 'pod') : null;
+    const photoPath = input.photoDataUrl ? await saveDataUrlImage(input.photoDataUrl, 'pod') : null;
     const cash = input.cashCollected && Number(input.cashCollected) > 0 ? Number(input.cashCollected).toFixed(2) : null;
     await tx
       .update(deliveryStops)
@@ -224,7 +224,7 @@ export async function completeStop(tx: Executor, actor: AuthContext, deliveryId:
   } else {
     if (!input.failureReason) throw badRequest('Select why the delivery failed.');
     if (input.failureReason === 'OTHER' && !input.notes?.trim()) throw badRequest('Describe what happened.');
-    const photoPath = input.photoDataUrl ? saveDataUrlImage(input.photoDataUrl, 'pod') : null;
+    const photoPath = input.photoDataUrl ? await saveDataUrlImage(input.photoDataUrl, 'pod') : null;
     await tx.update(deliveryStops).set({ ...common, status: 'FAILED', failureReason: input.failureReason, photoPath, customerConfirmed: false }).where(eq(deliveryStops.id, s.id));
     const label = FAILURE_REASON_LABELS[input.failureReason];
     await setOrderStatusSystem(tx, order.id, 'FAILED_DELIVERY', actor.user.id, `${label}${input.notes ? ` — ${input.notes}` : ''}`);

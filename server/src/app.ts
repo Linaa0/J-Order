@@ -26,6 +26,8 @@ import { adminInventoryRouter, adminProductsRouter } from './routes/admin/produc
 import { adminReportsRouter } from './routes/admin/reports';
 import { adminRouter } from './routes/admin/admin';
 import { apiDocs } from './routes/docs';
+import { readStoredFile } from './lib/uploads';
+import { cleanup, processOutbound, retryFailed } from './services/messaging';
 
 export function createApp() {
   const app = express();
@@ -73,6 +75,14 @@ export function createApp() {
     });
     res.json({ ok: true, time: new Date().toISOString() });
   });
+  // Daily housekeeping on serverless hosting (Vercel Cron calls this with the CRON_SECRET).
+  app.get('/api/cron/daily', async (req, res) => {
+    if (!config.CRON_SECRET || req.get('authorization') !== `Bearer ${config.CRON_SECRET}`) throw unauthorized();
+    await cleanup();
+    await retryFailed();
+    await processOutbound(100);
+    res.json({ ok: true });
+  });
   app.get('/api/docs', apiDocs);
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
@@ -95,8 +105,25 @@ export function createApp() {
   // images are only served to authorised staff, the delivering driver, or the
   // customer who owns the order.
   const uploadOpts = { fallthrough: false, dotfiles: 'deny' as const, index: false, setHeaders: (res: Response) => res.setHeader('X-Content-Type-Options', 'nosniff') };
-  app.use('/uploads/products', express.static(path.join(config.UPLOAD_DIR, 'products'), uploadOpts));
-  app.use('/uploads/branding', express.static(path.join(config.UPLOAD_DIR, 'branding'), uploadOpts));
+  // On serverless hosting the images live in the database instead of on disk.
+  const fromDatabase = (subdir: string) => async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw notFound('File');
+      const file = await readStoredFile(`/uploads/${subdir}${req.path}`);
+      if (!file) throw notFound('File');
+      res.setHeader('Content-Type', file.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      // Names are random and never reused, so public images can be cached for long.
+      res.setHeader('Cache-Control', subdir === 'pod' ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');
+      res.end(file.data);
+    } catch (e) {
+      next(e);
+    }
+  };
+  const serveUploads = (subdir: string) =>
+    config.UPLOAD_STORAGE === 'database' ? fromDatabase(subdir) : express.static(path.join(config.UPLOAD_DIR, subdir), uploadOpts);
+  app.use('/uploads/products', serveUploads('products'));
+  app.use('/uploads/branding', serveUploads('branding'));
   app.use('/uploads/pod', authenticate, async (req, _res, next) => {
     try {
       const a = req.auth;
@@ -114,7 +141,7 @@ export function createApp() {
       next(e);
     }
   });
-  app.use('/uploads/pod', express.static(path.join(config.UPLOAD_DIR, 'pod'), uploadOpts));
+  app.use('/uploads/pod', serveUploads('pod'));
 
   // Production: serve the built web client (single-page app).
   if (fs.existsSync(path.join(config.WEB_DIST_DIR, 'index.html'))) {

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install",
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "outputDirectory": "web/dist",
+  "regions": ["fra1"],
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "server/drizzle/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/uploads/(.*)", "destination": "/api" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 2 * * *" }],
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(sw.js|manifest.webmanifest|index.html)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
+}

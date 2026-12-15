@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/db/scripts/migrate.ts', 'src/db/scripts/bootstrap.ts'],
+  entry: ['src/index.ts', 'src/vercel.ts', 'src/db/scripts/migrate.ts', 'src/db/scripts/bootstrap.ts'],
   format: ['esm'],
   target: 'node20',
   platform: 'node',

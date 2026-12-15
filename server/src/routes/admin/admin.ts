@@ -202,7 +202,7 @@ adminRouter.put('/settings/:key', requirePermission('settings.manage'), async (r
 adminRouter.post('/settings/branding/logo', requirePermission('settings.manage'), upload.single('logo'), async (req, res) => {
   const a = authOf(req);
   if (!req.file) throw badRequest('Choose an image to upload.');
-  const path = saveImage(req.file.buffer, 'branding');
+  const path = await saveImage(req.file.buffer, 'branding');
   const s = await getSettings();
   await withTx(async (tx) => {
     await updateSetting(tx, 'branding', { ...s.branding, logoPath: path }, a.user.id);

@@ -23,13 +23,21 @@ const schema = z.object({
   COOKIE_SECURE: bool,
   TRUST_PROXY: bool,
   UPLOAD_DIR: z.string().default(path.join(SERVER_ROOT, 'uploads')),
+  /** Where uploaded images are kept: on disk (single server) or in the database (serverless). */
+  UPLOAD_STORAGE: z.enum(['disk', 'database']).default('disk'),
   MAX_UPLOAD_MB: z.coerce.number().default(5),
   LOG_LEVEL: z.string().default('info'),
   /** Road routing provider: "none" (straight-line estimates) or "osrm". */
   ROUTING_PROVIDER: z.enum(['none', 'osrm']).default('none'),
   OSRM_URL: z.string().default('https://router.project-osrm.org'),
   /** Outbound messaging providers (not configured by default — messages are logged, never faked as sent). */
-  SMS_PROVIDER: z.enum(['none']).default('none'),
+  SMS_PROVIDER: z.enum(['none', 'africastalking']).default('none'),
+  /** Africa's Talking SMS (used for phone sign-up codes and password resets). */
+  AT_API_KEY: z.string().optional(),
+  AT_USERNAME: z.string().optional(),
+  AT_SENDER_ID: z.string().optional(),
+  /** Protects the scheduled-job endpoint (Vercel Cron sends it as a Bearer token). */
+  CRON_SECRET: z.string().optional(),
   EMAIL_PROVIDER: z.enum(['none', 'smtp']).default('none'),
   /** e.g. smtps://user:password@smtp.example.com:465 */
   SMTP_URL: z.string().optional(),
@@ -45,7 +53,26 @@ const schema = z.object({
   WEB_DIST_DIR: z.string().default(path.resolve(SERVER_ROOT, '..', 'web', 'dist')),
 });
 
-const parsed = schema.safeParse(process.env);
+/**
+ * On Vercel, fill in sensible production defaults from the platform's own
+ * variables so the app works without extra configuration.
+ */
+export const isVercel = !!process.env.VERCEL;
+const env: Record<string, string | undefined> = { ...process.env };
+if (isVercel) {
+  env.DATABASE_URL ||= process.env.POSTGRES_URL || process.env.DATABASE_URL_UNPOOLED;
+  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const host = process.env.VERCEL_ENV === 'production' ? prodHost : process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL || prodHost;
+  if (!env.APP_ORIGIN && host) env.APP_ORIGIN = `https://${host}`;
+  env.COOKIE_SECURE ??= 'true';
+  env.TRUST_PROXY ??= 'true';
+  env.UPLOAD_STORAGE ??= 'database';
+  env.MAX_UPLOAD_MB ??= '4';
+  if (!env.SMS_PROVIDER && process.env.AT_API_KEY && process.env.AT_USERNAME) env.SMS_PROVIDER = 'africastalking';
+  if (!env.EMAIL_PROVIDER && process.env.SMTP_URL) env.EMAIL_PROVIDER = 'smtp';
+}
+
+const parsed = schema.safeParse(env);
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.issues);
   process.exit(1);

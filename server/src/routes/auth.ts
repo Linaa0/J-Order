@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { CUSTOMER_TYPES } from '@jgo/shared';
+import { CUSTOMER_TYPES, LANGUAGES, looksLikeEmail, normalizePhone } from '@jgo/shared';
 import { getDb } from '../db/client';
 import { customerAddresses, customers, roles, sessions, users, verificationTokens } from '../db/schema';
 import { config, isTest } from '../config';
@@ -14,6 +14,31 @@ import { authOf, withTx } from '../http/util';
 import { requireAuth, SESSION_COOKIE } from '../http/auth';
 import { audit } from '../services/audit';
 import { outboundMessages } from '../db/schema';
+import { smsConfigured } from '../services/messaging';
+import crypto from 'node:crypto';
+
+/** Customers who sign up with a phone number only get an undeliverable placeholder e-mail (RFC 2606 ".invalid"). */
+const phoneOnlyEmail = (phone: string) => `${phone.replace(/\D/g, '')}@phone.invalid`;
+
+/** Finds the account for an e-mail address or a phone number written in any common way. */
+async function findUserByIdentifier(identifier: string) {
+  const db = getDb();
+  const id = identifier.trim();
+  if (looksLikeEmail(id)) {
+    const [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${id.toLowerCase()}`);
+    return u;
+  }
+  const phone = normalizePhone(id);
+  if (!phone) return undefined;
+  // Older records may hold the number as typed (e.g. 0788123456); compare digits too.
+  const local = '0' + phone.slice(4);
+  const [u] = await db
+    .select()
+    .from(users)
+    .where(sql`${users.phone} = ${phone} or ${users.phone} = ${phone.slice(1)} or ${users.phone} = ${local}`);
+  return u;
+}
+
 
 export const authRouter = Router();
 
@@ -40,9 +65,10 @@ const registerSchema = z
     customerType: z.enum(CUSTOMER_TYPES),
     fullName: z.string().trim().min(2).max(160),
     businessName: optionalText(200),
-    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(160),
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(160).optional().nullable().or(z.literal('')).transform((v) => v || null),
     phone: phoneSchema,
     tin: tinSchema,
+    language: z.enum(LANGUAGES).optional(),
     purchaseCode: optionalText(50),
     password: passwordSchema,
     address: z
@@ -120,11 +146,16 @@ authRouter.post('/register', authLimiter, async (req, res) => {
   const result = await withTx(async (tx) => {
     const [role] = await tx.select().from(roles).where(eq(roles.code, 'CUSTOMER'));
     if (!role) throw new Error('Customer role missing — run db:bootstrap');
-    const [existing] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${input.email}`);
-    if (existing) throw conflict('An account with this email already exists. Try signing in or resetting your password.', 'DUPLICATE');
+    if (input.email) {
+      const [existing] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${input.email}`);
+      if (existing) throw conflict('An account with this email already exists. Try signing in or resetting your password.', 'DUPLICATE_EMAIL');
+    }
+    const [phoneTaken] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
+    if (phoneTaken) throw conflict('An account with this phone number already exists. Try signing in or resetting your password.', 'DUPLICATE_PHONE');
+    const email = input.email ?? phoneOnlyEmail(input.phone);
     const [user] = await tx
       .insert(users)
-      .values({ email: input.email, phone: input.phone, fullName: input.fullName, passwordHash, roleId: role.id })
+      .values({ email, phone: input.phone, fullName: input.fullName, passwordHash, roleId: role.id, preferredLanguage: input.language ?? 'rw' })
       .returning();
     const [customer] = await tx
       .insert(customers)
@@ -134,7 +165,7 @@ authRouter.post('/register', authLimiter, async (req, res) => {
         displayName: input.customerType === 'BUSINESS' ? input.businessName! : input.fullName,
         contactPerson: input.customerType === 'BUSINESS' ? input.fullName : null,
         phone: input.phone,
-        email: input.email,
+        email,
         tin: input.tin,
         purchaseCode: input.purchaseCode,
       })
@@ -155,24 +186,28 @@ authRouter.post('/register', authLimiter, async (req, res) => {
     await audit(tx, null, { action: 'customer.register', entityType: 'customer', entityId: customer.id, summary: `New ${input.customerType.toLowerCase()} customer registered: ${customer.displayName}` }, req.ip);
     return { user, customer };
   });
-  const devLink = await issueToken(result.user.id, result.user.email, 'EMAIL_VERIFY');
+  const devLink = input.email ? await issueToken(result.user.id, result.user.email, 'EMAIL_VERIFY') : undefined;
   const token = await createSession(result.user.id, req.ip, req.get('user-agent'));
   setSessionCookie(res, token);
   res.status(201).json({ ok: true, devVerificationLink: devLink });
 });
 
-const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(3).max(160), password: z.string().min(1).max(200) });
+/** Sign in with an e-mail address or a phone number (`identifier`; `email` is accepted for older clients). */
+const loginSchema = z
+  .object({ identifier: z.string().trim().min(3).max(160).optional(), email: z.string().trim().min(3).max(160).optional(), password: z.string().min(1).max(200) })
+  .refine((v) => !!(v.identifier || v.email), { message: 'Enter your phone number or e-mail address', path: ['identifier'] });
 
 authRouter.post('/login', authLimiter, async (req, res) => {
-  const { email, password } = parse(loginSchema, req.body);
+  const input = parse(loginSchema, req.body);
+  const password = input.password;
   const db = getDb();
-  const [user] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`);
+  const user = await findUserByIdentifier((input.identifier || input.email)!);
   if (!user) {
     await burnPasswordCheck(password);
-    throw unauthorized('Incorrect email or password.');
+    throw unauthorized('Incorrect phone number, e-mail or password.', 'BAD_CREDENTIALS');
   }
   if (user.lockedUntil && user.lockedUntil > new Date()) {
-    throw unauthorized('This account is temporarily locked after several failed attempts. Try again in 15 minutes or reset your password.');
+    throw unauthorized('This account is temporarily locked after several failed attempts. Try again in 15 minutes or reset your password.', 'LOCKED');
   }
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) {
@@ -181,9 +216,9 @@ authRouter.post('/login', authLimiter, async (req, res) => {
       .update(users)
       .set({ failedLoginCount: failed, lockedUntil: failed >= 5 ? new Date(Date.now() + 15 * 60_000) : null })
       .where(eq(users.id, user.id));
-    throw unauthorized('Incorrect email or password.');
+    throw unauthorized('Incorrect phone number, e-mail or password.', 'BAD_CREDENTIALS');
   }
-  if (user.status !== 'ACTIVE') throw unauthorized('This account has been suspended. Contact the company for help.');
+  if (user.status !== 'ACTIVE') throw unauthorized('This account has been suspended. Contact the company for help.', 'SUSPENDED');
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
   const token = await createSession(user.id, req.ip, req.get('user-agent'));
   setSessionCookie(res, token);
@@ -200,7 +235,7 @@ authRouter.post('/logout', async (req, res) => {
 authRouter.get('/me', async (req, res) => {
   if (!req.auth) return res.json({ user: null });
   const a = req.auth;
-  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt }).from(users).where(eq(users.id, a.user.id));
+  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt, preferredLanguage: users.preferredLanguage }).from(users).where(eq(users.id, a.user.id));
   let customer = null;
   if (a.customerId) {
     const [c] = await getDb().select().from(customers).where(eq(customers.id, a.customerId));
@@ -210,6 +245,8 @@ authRouter.get('/me', async (req, res) => {
     user: {
       ...a.user,
       emailVerified: !!u?.emailVerifiedAt,
+      hasEmail: !/\.invalid$/i.test(a.user.email),
+      language: u?.preferredLanguage ?? 'rw',
       permissions: [...a.permissions],
       customerId: a.customerId,
       driverId: a.driverId,
@@ -239,13 +276,84 @@ authRouter.post('/verify-email/confirm', authLimiter, async (req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * Password reset. With an e-mail address a reset link is e-mailed; with a phone
+ * number a 6-digit code is sent by SMS. The response never reveals whether an
+ * account exists. `channel` tells the client which screen to show next;
+ * `smsAvailable: false` means the company must reset the password (no SMS provider).
+ */
 authRouter.post('/forgot-password', authLimiter, async (req, res) => {
-  const { email } = parse(z.object({ email: z.string().trim().toLowerCase().email() }), req.body);
-  const [user] = await getDb().select().from(users).where(sql`lower(${users.email}) = ${email}`);
-  let devLink: string | undefined;
-  if (user && user.status === 'ACTIVE') devLink = await issueToken(user.id, user.email, 'PASSWORD_RESET');
-  // Same response whether or not the account exists (prevents account enumeration).
-  res.json({ ok: true, message: 'If an account exists for this email, a reset link has been sent.', devResetLink: devLink });
+  const body = parse(z.object({ identifier: z.string().trim().min(3).max(160).optional(), email: z.string().trim().min(3).max(160).optional() }), req.body);
+  const identifier = (body.identifier || body.email || '').trim();
+  if (!identifier) throw badRequest('Enter your phone number or e-mail address.');
+  const byEmail = looksLikeEmail(identifier);
+  if (!byEmail && !normalizePhone(identifier)) throw badRequest('Enter a valid phone number, e.g. 0788 123 456', undefined, 'VALIDATION');
+  const user = await findUserByIdentifier(identifier);
+  const active = user && user.status === 'ACTIVE';
+  if (byEmail) {
+    let devLink: string | undefined;
+    if (active && !/\.invalid$/i.test(user.email)) devLink = await issueToken(user.id, user.email, 'PASSWORD_RESET');
+    return res.json({ ok: true, channel: 'EMAIL', devResetLink: devLink });
+  }
+  if (!smsConfigured()) return res.json({ ok: true, channel: 'SMS', smsAvailable: false });
+  let devCode: string | undefined;
+  if (active && user.phone) devCode = await issuePhoneCode(user.id, user.phone);
+  res.json({ ok: true, channel: 'SMS', smsAvailable: true, devResetCode: config.DEV_EXPOSE_TOKENS ? devCode : undefined });
+});
+
+const phoneCodeHash = (phone: string, code: string) => sha256(`phone-reset:${phone}:${code}`);
+
+/** Sends a 6-digit reset code by SMS (valid 15 minutes, single use). */
+async function issuePhoneCode(userId: number, phone: string) {
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  const db = getDb();
+  await db
+    .update(verificationTokens)
+    .set({ usedAt: new Date() })
+    .where(and(eq(verificationTokens.userId, userId), eq(verificationTokens.purpose, 'PHONE_RESET'), isNull(verificationTokens.usedAt)));
+  const [row] = await db
+    .insert(verificationTokens)
+    .values({ userId, purpose: 'PHONE_RESET', tokenHash: randomToken(24), expiresAt: new Date(Date.now() + 15 * 60_000) })
+    .returning({ id: verificationTokens.id });
+  // The stored hash binds the code to this phone number and this token row.
+  await db.update(verificationTokens).set({ tokenHash: phoneCodeHash(`${phone}#${row.id}`, code) }).where(eq(verificationTokens.id, row.id));
+  await db.insert(outboundMessages).values({
+    channel: 'SMS',
+    recipient: phone,
+    subject: 'Password reset code',
+    body: `Jibu Gas One: your password reset code is ${code}. It expires in 15 minutes. Never share this code.`,
+    status: 'QUEUED',
+    event: 'PHONE_RESET',
+  });
+  return code;
+}
+
+authRouter.post('/reset-password/phone', authLimiter, async (req, res) => {
+  const input = parse(z.object({ phone: phoneSchema, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'), password: passwordSchema }), req.body);
+  const hash = await hashPassword(input.password);
+  await withTx(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.phone, input.phone));
+    const open = u
+      ? await tx
+          .select()
+          .from(verificationTokens)
+          .where(and(eq(verificationTokens.userId, u.id), eq(verificationTokens.purpose, 'PHONE_RESET'), isNull(verificationTokens.usedAt), gt(verificationTokens.expiresAt, new Date())))
+      : [];
+    const t = open.find((row) => row.tokenHash === phoneCodeHash(`${input.phone}#${row.id}`, input.code));
+    if (!u || !t) throw badRequest('This code is wrong or has expired. Request a new one.', undefined, 'BAD_CODE');
+    await tx.update(verificationTokens).set({ usedAt: new Date() }).where(eq(verificationTokens.id, t.id));
+    await tx.update(users).set({ passwordHash: hash, failedLoginCount: 0, lockedUntil: null, mustChangePassword: false, updatedAt: new Date() }).where(eq(users.id, u.id));
+    await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, u.id), isNull(sessions.revokedAt)));
+    await audit(tx, null, { action: 'auth.password_reset', entityType: 'user', entityId: u.id, summary: 'Password reset with an SMS code' });
+  });
+  res.json({ ok: true });
+});
+
+/** Saves the signed-in user's language choice. */
+authRouter.put('/language', requireAuth, async (req, res) => {
+  const { language } = parse(z.object({ language: z.enum(LANGUAGES) }), req.body);
+  await getDb().update(users).set({ preferredLanguage: language }).where(eq(users.id, authOf(req).user.id));
+  res.json({ ok: true });
 });
 
 authRouter.post('/reset-password', authLimiter, async (req, res) => {

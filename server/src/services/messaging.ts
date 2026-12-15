@@ -8,6 +8,36 @@ import { getSettings } from './settings';
 
 let transporter: Transporter | null = null;
 
+export function smsConfigured() {
+  return config.SMS_PROVIDER === 'africastalking' && !!config.AT_API_KEY && !!config.AT_USERNAME;
+}
+
+/** Sends one SMS through Africa's Talking. Throws with the provider's message on failure. */
+async function sendSms(to: string, message: string) {
+  const sandbox = config.AT_USERNAME === 'sandbox';
+  const url = `https://api.${sandbox ? 'sandbox.' : ''}africastalking.com/version1/messaging`;
+  const form = new URLSearchParams({ username: config.AT_USERNAME!, to, message });
+  if (config.AT_SENDER_ID) form.set('from', config.AT_SENDER_ID);
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { apiKey: config.AT_API_KEY!, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form,
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`SMS provider HTTP ${r.status}: ${text.slice(0, 200)}`);
+  let data: { SMSMessageData?: { Recipients?: { status?: string; statusCode?: number }[]; Message?: string } } = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`SMS provider returned an unexpected response: ${text.slice(0, 200)}`);
+  }
+  const rec = data.SMSMessageData?.Recipients?.[0];
+  // 100 Processed, 101 Sent, 102 Queued are successes.
+  if (!rec || ![100, 101, 102].includes(rec.statusCode ?? 0)) {
+    throw new Error(`SMS not accepted: ${rec?.status ?? data.SMSMessageData?.Message ?? 'unknown error'}`);
+  }
+}
+
 export function emailConfigured() {
   return config.EMAIL_PROVIDER === 'smtp' && !!config.SMTP_URL;
 }
@@ -54,8 +84,11 @@ export async function processOutbound(limit = 20) {
           if (isUndeliverable(m.recipient)) status = 'SKIPPED';
           else if (!emailConfigured()) status = 'NOT_CONFIGURED';
           else await sendEmail(m.recipient, m.subject ?? '', m.body);
+        } else if (m.channel === 'SMS') {
+          if (!smsConfigured()) status = 'NOT_CONFIGURED';
+          else await sendSms(m.recipient, m.body);
         } else {
-          status = 'NOT_CONFIGURED'; // SMS / WhatsApp adapters plug in here
+          status = 'NOT_CONFIGURED'; // WhatsApp is click-to-chat (wa.me links), not sent by the server
         }
       } catch (e) {
         status = 'FAILED';
