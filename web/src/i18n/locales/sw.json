@@ -45,7 +45,12 @@
     "screenBody": "Tatizo limerekodiwa. Pakia upya ukurasa au rudi mwanzo.",
     "reload": "Pakia upya",
     "noAccessTitle": "Huna ruhusa la kuona ukurasa huu",
-    "noAccessBody": "Muombe msimamizi mkuu kama unahitaji ruhusa hii."
+    "noAccessBody": "Muombe msimamizi mkuu kama unahitaji ruhusa hii.",
+    "TOO_MANY_CODES": "Misimbo mingi imeombwa. Subiri kidogo kisha ujaribu tena.",
+    "VERIFICATION_UNAVAILABLE": "Uthibitishaji wa simu haupatikani kwa sasa. Wasiliana na kampuni.",
+    "CODE_NOT_DELIVERED": "Hatukuweza kutuma msimbo. Hakiki namba na ujaribu tena.",
+    "PHONE_NOT_VERIFIED": "Tafadhali thibitisha namba yako kwa msimbo tunaokutumia.",
+    "CODE_EXPIRED": "Msimbo huu umeisha muda au umejaribiwa mara nyingi. Omba mpya."
   },
   "enum": {
     "orderStatus": {
@@ -332,15 +337,15 @@
     "resetIntro": "Weka nambari ya simu au barua pepe unayotumia kuingia.",
     "continueReset": "Endelea",
     "resetEmailSent": "Ikiwa kuna akaunti ya {email}, kiungo kimetumwa. Kitaisha baada ya dakika 30.",
-    "resetSmsSent": "Ikiwa kuna akaunti ya {phone}, tumetuma msimbo wa tarakimu 6 kwa SMS. Unaisha baada ya dakika 15.",
+    "resetSmsSent": "Ikiwa akaunti ya {phone} ipo, tumetuma msimbo wa tarakimu 6 kwa WhatsApp au SMS. Unaisha baada ya dakika 15.",
     "enterCode": "Weka msimbo",
-    "resetByWhatsapp": "Hatuwezi kutuma misimbo ya SMS kwa sasa. Tuandikie kwa WhatsApp na timu yetu itaweka upya nenosiri lako.",
+    "resetByWhatsapp": "Hatuwezi kutuma misimbo kwa sasa. Tuandikie kwa WhatsApp na timu yetu itabadilisha nenosiri lako.",
     "whatsappResetMessage": "Habari, nahitaji msaada wa kuweka upya nenosiri. Akaunti yangu: {contact}",
     "openResetLink": "Fungua kiungo",
     "chooseNewPassword": "Chagua nenosiri jipya",
     "passwordChanged": "Nenosiri lako limebadilishwa na vipindi vingine vimefungwa.",
     "linkMissingToken": "Kiungo hiki hakijakamilika. Omba kipya.",
-    "smsCode": "Msimbo kutoka SMS",
+    "smsCode": "Msimbo kutoka WhatsApp au SMS",
     "smsCodeHint": "Umetumwa kwa {phone}",
     "newPassword": "Nenosiri jipya",
     "confirmNewPassword": "Thibitisha nenosiri jipya",
@@ -352,7 +357,21 @@
     "otherDevicesSignedOut": "Vifaa vingine vilivyoingia vitatolewa.",
     "passwordChangedShort": "Nenosiri limebadilishwa",
     "setOwnPassword": "Weka nenosiri lako",
-    "temporaryPasswordBody": "Akaunti yako ilipewa nenosiri la muda. Chagua jipya ili kuendelea."
+    "temporaryPasswordBody": "Akaunti yako ilipewa nenosiri la muda. Chagua jipya ili kuendelea.",
+    "stepConfirmPhone": "Thibitisha simu",
+    "confirmPhoneTitle": "Thibitisha kuwa ni simu yako",
+    "sendingCode": "Tunatuma msimbo wa tarakimu 6 kwa {phone}…",
+    "codeSentWhatsapp": "Tumetuma msimbo wa tarakimu 6 kwa WhatsApp kwa {phone}. Fungua WhatsApp na uandike msimbo hapa.",
+    "codeSentSms": "Tumetuma msimbo wa tarakimu 6 kwa SMS kwa {phone}. Uandike hapa.",
+    "confirmCode": "Thibitisha",
+    "changeNumber": "Badilisha namba",
+    "sendBySms": "Tuma kwa SMS",
+    "resendCode": "Tuma msimbo mpya",
+    "resendIn": "Msimbo mpya baada ya sekunde {s}",
+    "codeSixDigits": "Andika msimbo wa tarakimu 6.",
+    "codeWrongLeft": "Msimbo huo si sahihi. Umebakiza majaribio {n}.",
+    "phoneConfirmed": "✓ Simu imethibitishwa",
+    "phoneCodeHint": "Tutatuma msimbo kwa namba hii (WhatsApp au SMS) kuthibitisha kuwa ni yako."
   },
   "address": {
     "street": "Anwani / mtaa",
@@ -826,6 +845,10 @@
     "email": {
       "label": "Kutuma barua pepe (si lazima)",
       "hint": "Ongeza SMTP_URL na EMAIL_FROM kwenye Vercel kutuma barua pepe. Wateja wa simu hawahitaji."
+    },
+    "phoneCodes": {
+      "label": "Misimbo ya simu kwa usajili na kubadilisha nenosiri (WhatsApp au SMS)",
+      "hint": "Ongeza WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) au AT_API_KEY + AT_USERNAME (SMS ya Africa's Talking) kwenye Vercel. Hadi hapo, wateja wapya hujisajili bila msimbo."
     }
   },
   "prod": {

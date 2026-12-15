@@ -82,7 +82,7 @@ export function expect200<T extends { status: number; body: any }>(r: T): T {
 }
 
 let customerSeq = 0;
-export async function registerCustomer(lat: number, lng: number, opts: { business?: boolean; name?: string } = {}) {
+export async function registerCustomer(lat: number, lng: number, opts: { business?: boolean; name?: string; language?: string } = {}) {
   customerSeq++;
   const c = client();
   const email = `cust${customerSeq}-${Date.now()}@test.test`;
@@ -95,6 +95,7 @@ export async function registerCustomer(lat: number, lng: number, opts: { busines
     tin: opts.business ? `1${String(customerSeq).padStart(8, '0')}` : null,
     purchaseCode: opts.business ? `PC-${customerSeq}` : null,
     password: PASSWORD,
+    language: opts.language ?? 'en',
     address: { label: 'Main', addressLine: `Street ${customerSeq}`, district: 'Gasabo', latitude: lat, longitude: lng },
   });
   expect200(r);

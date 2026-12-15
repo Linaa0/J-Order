@@ -38,6 +38,72 @@ async function sendSms(to: string, message: string) {
   }
 }
 
+export function whatsappConfigured() {
+  return config.WHATSAPP_PROVIDER === 'meta' && !!config.WHATSAPP_TOKEN && !!config.WHATSAPP_PHONE_NUMBER_ID;
+}
+
+/**
+ * Sends a one-time code with the WhatsApp Business Platform (Cloud API), using
+ * the approved "Authentication" template. Throws with Meta's message on failure.
+ */
+async function sendWhatsAppCode(to: string, code: string) {
+  const components: unknown[] = [{ type: 'body', parameters: [{ type: 'text', text: code }] }];
+  if (config.WHATSAPP_OTP_BUTTON) components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] });
+  const r = await fetch(`https://graph.facebook.com/v21.0/${config.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to: to.replace(/\D/g, ''),
+      type: 'template',
+      template: { name: config.WHATSAPP_OTP_TEMPLATE, language: { code: config.WHATSAPP_OTP_TEMPLATE_LANG }, components },
+    }),
+  });
+  if (!r.ok) {
+    const text = await r.text();
+    throw new Error(`WhatsApp HTTP ${r.status}: ${text.slice(0, 300)}`);
+  }
+}
+
+export type CodeChannel = 'WHATSAPP' | 'SMS' | 'DEV';
+
+/** Channels that can deliver a code to a phone right now, best first. */
+export function codeChannels(): CodeChannel[] {
+  const list: CodeChannel[] = [];
+  if (whatsappConfigured()) list.push('WHATSAPP');
+  if (smsConfigured()) list.push('SMS');
+  return list;
+}
+
+/**
+ * Delivers a one-time code to a phone: WhatsApp first, SMS if WhatsApp is not
+ * set up or fails (or when the person asks for SMS). Records the attempt in the
+ * message log. Returns the channel that worked; throws if none did. In local
+ * development without providers (DEV_EXPOSE_TOKENS) the code is only logged.
+ */
+export async function deliverCode(phone: string, code: string, smsText: string, prefer?: 'WHATSAPP' | 'SMS'): Promise<CodeChannel> {
+  let order = codeChannels();
+  if (prefer === 'SMS' && order.includes('SMS')) order = ['SMS', ...order.filter((c) => c !== 'SMS')];
+  const db = getDb();
+  for (const channel of order) {
+    try {
+      if (channel === 'WHATSAPP') await sendWhatsAppCode(phone, code);
+      else await sendSms(phone, smsText);
+      await db.insert(outboundMessages).values({ channel, recipient: phone, subject: 'Verification code', body: smsText.replace(code, '••••••'), status: 'SENT', event: 'VERIFICATION_CODE' });
+      return channel;
+    } catch (e) {
+      const err = e instanceof Error ? e.message : String(e);
+      logger.warn({ channel, err }, 'Verification code delivery failed');
+      await db.insert(outboundMessages).values({ channel, recipient: phone, subject: 'Verification code', body: smsText.replace(code, '••••••'), status: 'SKIPPED', error: `Not delivered: ${err.slice(0, 480)}`, event: 'VERIFICATION_CODE' });
+    }
+  }
+  if (config.DEV_EXPOSE_TOKENS) {
+    logger.info({ phone }, `Development: verification code ${code}`);
+    return 'DEV';
+  }
+  throw new Error(order.length ? 'CODE_NOT_DELIVERED' : 'NO_CODE_CHANNEL');
+}
+
 export function emailConfigured() {
   return config.EMAIL_PROVIDER === 'smtp' && !!config.SMTP_URL;
 }

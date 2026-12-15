@@ -45,7 +45,12 @@
     "screenBody": "Le problème a été enregistré. Rechargez la page ou revenez à l’accueil.",
     "reload": "Recharger",
     "noAccessTitle": "Vous n’avez pas accès à cette page",
-    "noAccessBody": "Demandez à un super administrateur si vous avez besoin de cette autorisation."
+    "noAccessBody": "Demandez à un super administrateur si vous avez besoin de cette autorisation.",
+    "TOO_MANY_CODES": "Trop de codes demandés. Patientez un instant puis réessayez.",
+    "VERIFICATION_UNAVAILABLE": "La confirmation du téléphone n’est pas disponible pour le moment. Contactez l’entreprise.",
+    "CODE_NOT_DELIVERED": "Impossible d’envoyer le code. Vérifiez le numéro et réessayez.",
+    "PHONE_NOT_VERIFIED": "Confirmez votre numéro avec le code que nous vous envoyons.",
+    "CODE_EXPIRED": "Ce code a expiré ou a été essayé trop de fois. Demandez-en un nouveau."
   },
   "enum": {
     "orderStatus": {
@@ -332,15 +337,15 @@
     "resetIntro": "Saisissez le numéro ou l’e-mail que vous utilisez pour vous connecter.",
     "continueReset": "Continuer",
     "resetEmailSent": "Si un compte existe pour {email}, un lien a été envoyé. Il expire dans 30 minutes.",
-    "resetSmsSent": "Si un compte existe pour {phone}, nous avons envoyé un code à 6 chiffres par SMS. Il expire dans 15 minutes.",
+    "resetSmsSent": "Si un compte existe pour {phone}, nous avons envoyé un code à 6 chiffres sur WhatsApp ou par SMS. Il expire dans 15 minutes.",
     "enterCode": "Saisir le code",
-    "resetByWhatsapp": "Nous ne pouvons pas envoyer de code SMS pour le moment. Écrivez-nous sur WhatsApp et notre équipe réinitialisera votre mot de passe.",
+    "resetByWhatsapp": "Nous ne pouvons pas envoyer de codes pour le moment. Écrivez-nous sur WhatsApp et notre équipe réinitialisera votre mot de passe.",
     "whatsappResetMessage": "Bonjour, j’ai besoin d’aide pour réinitialiser mon mot de passe. Mon compte : {contact}",
     "openResetLink": "Ouvrir le lien",
     "chooseNewPassword": "Choisissez un nouveau mot de passe",
     "passwordChanged": "Votre mot de passe a été changé et les autres sessions ont été fermées.",
     "linkMissingToken": "Ce lien est incomplet. Demandez-en un nouveau.",
-    "smsCode": "Code reçu par SMS",
+    "smsCode": "Code reçu par WhatsApp ou SMS",
     "smsCodeHint": "Envoyé au {phone}",
     "newPassword": "Nouveau mot de passe",
     "confirmNewPassword": "Confirmer le nouveau mot de passe",
@@ -352,7 +357,21 @@
     "otherDevicesSignedOut": "Les autres appareils connectés seront déconnectés.",
     "passwordChangedShort": "Mot de passe modifié",
     "setOwnPassword": "Définissez votre mot de passe",
-    "temporaryPasswordBody": "Votre compte a reçu un mot de passe temporaire. Choisissez-en un nouveau pour continuer."
+    "temporaryPasswordBody": "Votre compte a reçu un mot de passe temporaire. Choisissez-en un nouveau pour continuer.",
+    "stepConfirmPhone": "Confirmer le téléphone",
+    "confirmPhoneTitle": "Confirmez que c’est votre téléphone",
+    "sendingCode": "Envoi d’un code à 6 chiffres au {phone}…",
+    "codeSentWhatsapp": "Nous avons envoyé un code à 6 chiffres sur WhatsApp au {phone}. Ouvrez WhatsApp et saisissez le code ici.",
+    "codeSentSms": "Nous avons envoyé un code à 6 chiffres par SMS au {phone}. Saisissez-le ici.",
+    "confirmCode": "Confirmer",
+    "changeNumber": "Changer de numéro",
+    "sendBySms": "Envoyer par SMS",
+    "resendCode": "Envoyer un nouveau code",
+    "resendIn": "Nouveau code dans {s} s",
+    "codeSixDigits": "Saisissez le code à 6 chiffres.",
+    "codeWrongLeft": "Ce code n’est pas correct. Encore {n} essai(s).",
+    "phoneConfirmed": "✓ Téléphone confirmé",
+    "phoneCodeHint": "Nous enverrons un code à ce numéro (WhatsApp ou SMS) pour confirmer qu’il est à vous."
   },
   "address": {
     "street": "Adresse / rue",
@@ -826,6 +845,10 @@
     "email": {
       "label": "Envoi d’e-mails (facultatif)",
       "hint": "Ajoutez SMTP_URL et EMAIL_FROM dans Vercel pour envoyer des e-mails. Inutile pour les clients par téléphone."
+    },
+    "phoneCodes": {
+      "label": "Codes par téléphone pour l’inscription et la réinitialisation (WhatsApp ou SMS)",
+      "hint": "Ajoutez WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) ou AT_API_KEY + AT_USERNAME (SMS Africa's Talking) dans Vercel. En attendant, les nouveaux clients s’inscrivent sans code."
     }
   },
   "prod": {

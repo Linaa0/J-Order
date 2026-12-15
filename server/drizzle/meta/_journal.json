@@ -22,6 +22,13 @@
       "when": 1797293407515,
       "tag": "0002_vercel_phone_login_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797313835647,
+      "tag": "0003_phone_verification",
+      "breakpoints": true
     }
   ]
 }

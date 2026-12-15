@@ -45,7 +45,12 @@
     "screenBody": "Ikibazo cyanditswe. Ongera ufungure paji, cyangwa usubire ahabanza.",
     "reload": "Ongera ufungure",
     "noAccessTitle": "Nta burenganzira ufite bwo kureba iyi paji",
-    "noAccessBody": "Saba umuyobozi mukuru niba ukeneye ubu burenganzira."
+    "noAccessBody": "Saba umuyobozi mukuru niba ukeneye ubu burenganzira.",
+    "TOO_MANY_CODES": "Kode zasabwe ari nyinshi. Tegereza gato wongere ugerageze.",
+    "VERIFICATION_UNAVAILABLE": "Kwemeza telefoni ntibirashoboka ubu. Vugana n’ikigo.",
+    "CODE_NOT_DELIVERED": "Ntitwashoboye kohereza kode. Reba nimero wongere ugerageze.",
+    "PHONE_NOT_VERIFIED": "Banza wemeze nimero ya telefoni ukoresheje kode tukoherereza.",
+    "CODE_EXPIRED": "Iyi kode yarangiye cyangwa yageragejwe kenshi. Saba indi nshya."
   },
   "enum": {
     "orderStatus": {
@@ -332,15 +337,15 @@
     "resetIntro": "Andika nimero ya telefone cyangwa imeyili ukoresha winjira.",
     "continueReset": "Komeza",
     "resetEmailSent": "Niba hari konti ya {email}, twohereje ihuza ryo guhindura. Rimara iminota 30.",
-    "resetSmsSent": "Niba hari konti ya {phone}, twohereje kode y’imibare 6 kuri SMS. Imara iminota 15.",
+    "resetSmsSent": "Niba hari konti ya {phone}, twohereje kode y’imibare 6 kuri WhatsApp cyangwa muri SMS. Izarangira mu minota 15.",
     "enterCode": "Andika kode",
-    "resetByWhatsapp": "Ubu ntidushobora kohereza kode kuri SMS. Twandikire kuri WhatsApp, abakozi bacu bahindure ijambo ry’ibanga ryawe.",
+    "resetByWhatsapp": "Ntidushobora kohereza kode ubu. Twandikire kuri WhatsApp, abakozi bacu baguhindurire ijambobanga.",
     "whatsappResetMessage": "Muraho, nkeneye ubufasha bwo guhindura ijambo ry’ibanga. Konti yanjye: {contact}",
     "openResetLink": "Fungura ihuza ryo guhindura",
     "chooseNewPassword": "Hitamo ijambo ry’ibanga rishya",
     "passwordChanged": "Ijambo ry’ibanga ryahinduwe, kandi ahandi wari winjiriye harasohowe.",
     "linkMissingToken": "Iri huza ntiryuzuye. Saba irindi.",
-    "smsCode": "Kode yo kuri SMS",
+    "smsCode": "Kode yo kuri WhatsApp cyangwa SMS",
     "smsCodeHint": "Yoherejwe kuri {phone}",
     "newPassword": "Ijambo ry’ibanga rishya",
     "confirmNewPassword": "Emeza ijambo ry’ibanga rishya",
@@ -352,7 +357,21 @@
     "otherDevicesSignedOut": "Ibindi bikoresho winjiriyemo bizasohorwa.",
     "passwordChangedShort": "Ijambo ry’ibanga ryahinduwe",
     "setOwnPassword": "Shyiraho ijambo ry’ibanga ryawe",
-    "temporaryPasswordBody": "Konti yawe yahawe ijambo ry’ibanga ry’agateganyo. Hitamo irindi kugira ngo ukomeze."
+    "temporaryPasswordBody": "Konti yawe yahawe ijambo ry’ibanga ry’agateganyo. Hitamo irindi kugira ngo ukomeze.",
+    "stepConfirmPhone": "Emeza telefoni",
+    "confirmPhoneTitle": "Emeza ko ari telefoni yawe",
+    "sendingCode": "Turimo kohereza kode y’imibare 6 kuri {phone}…",
+    "codeSentWhatsapp": "Twohereje kode y’imibare 6 kuri WhatsApp ya {phone}. Fungura WhatsApp wandike iyo kode hano.",
+    "codeSentSms": "Twohereje kode y’imibare 6 muri SMS kuri {phone}. Yandike hano.",
+    "confirmCode": "Emeza",
+    "changeNumber": "Hindura nimero",
+    "sendBySms": "Yohereze muri SMS",
+    "resendCode": "Ohereza kode nshya",
+    "resendIn": "Kode nshya mu masegonda {s}",
+    "codeSixDigits": "Andika kode y’imibare 6.",
+    "codeWrongLeft": "Iyo kode si yo. Usigaje amahirwe {n}.",
+    "phoneConfirmed": "✓ Telefoni yemejwe",
+    "phoneCodeHint": "Tuzohereza kode kuri iyi nimero (WhatsApp cyangwa SMS) kugira ngo twemeze ko ari iyawe."
   },
   "address": {
     "street": "Aderesi / umuhanda",
@@ -826,6 +845,10 @@
     "email": {
       "label": "Kohereza imeyili (si ngombwa)",
       "hint": "Shyira SMTP_URL na EMAIL_FROM muri Vercel kugira ngo imeyili zoherezwe. Abakoresha telefone ntibabikeneye."
+    },
+    "phoneCodes": {
+      "label": "Kode za telefoni zo kwiyandikisha no guhindura ijambobanga (WhatsApp cyangwa SMS)",
+      "hint": "Shyira WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) cyangwa AT_API_KEY + AT_USERNAME (SMS ya Africa's Talking) muri Vercel. Kugeza icyo gihe, abakiriya bashya biyandikisha nta kode."
     }
   },
   "prod": {

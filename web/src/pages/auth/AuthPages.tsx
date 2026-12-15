@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, CheckCircle2, ShieldCheck, Truck, User } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { homeFor, useAuth } from '../../lib/auth';
@@ -150,12 +150,128 @@ export function LoginPage() {
   );
 }
 
+type SignupOptions = { phoneVerification: boolean; channels: ('WHATSAPP' | 'SMS')[] };
+type CodeSent = { channel: 'WHATSAPP' | 'SMS' | 'DEV'; resendInSeconds: number; devCode?: string };
+
+/** Second sign-up step: a 6-digit code sent to the phone (WhatsApp first, SMS as fallback). */
+function PhoneCodeStep({ phone, channels, onVerified, onBack }: { phone: string; channels: SignupOptions['channels']; onVerified: (token: string) => void; onBack: () => void }) {
+  const { lang } = useI18n();
+  const [sent, setSent] = useState<CodeSent | null>(null);
+  const [code, setCode] = useState('');
+  const [wait, setWait] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (channel?: 'WHATSAPP' | 'SMS') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<CodeSent>('/auth/verify-phone/send', { phone, channel, language: lang });
+      setSent(r);
+      setCode('');
+      setWait(r.resendInSeconds);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(errorMessage(err));
+        if (err.details?.retryAfter) setWait(err.details.retryAfter);
+      } else setError(t('errors.NETWORK'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    void send();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone]);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  const check = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code)) return setError(t('auth.codeSixDigits'));
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<{ verificationToken: string }>('/auth/verify-phone/check', { phone, code });
+      onVerified(r.verificationToken);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'BAD_CODE' && typeof err.details?.attemptsLeft === 'number') setError(t('auth.codeWrongLeft', { n: err.details.attemptsLeft }));
+      else setError(err instanceof ApiError ? errorMessage(err) : t('errors.NETWORK'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = formatPhoneForDisplay(phone);
+  return (
+    <form className="space-y-4" onSubmit={check} noValidate>
+      <div className="flex items-start gap-3 rounded-xl bg-brand/5 p-4">
+        {sent?.channel === 'WHATSAPP' ? <MessageCircle className="mt-0.5 size-5 shrink-0 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand" />}
+        <div className="text-sm text-ink-700">
+          <p className="font-medium text-ink-900">{t('auth.confirmPhoneTitle')}</p>
+          <p className="mt-1">
+            {!sent
+              ? t('auth.sendingCode', { phone: shown })
+              : sent.channel === 'WHATSAPP'
+                ? t('auth.codeSentWhatsapp', { phone: shown })
+                : t('auth.codeSentSms', { phone: shown })}
+          </p>
+        </div>
+      </div>
+      {sent?.devCode && <Alert tone="info" title={t('auth.devMode')}>{sent.devCode}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+      <Field label={t('auth.enterCode')} required>
+        <Input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          placeholder="123456"
+          className="text-center text-2xl tracking-[0.5em]"
+          autoFocus
+        />
+      </Field>
+      <Button type="submit" className="w-full" size="lg" loading={busy} disabled={!sent}>
+        {t('auth.confirmCode')}
+      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <button type="button" className="text-ink-500 hover:text-ink-800" onClick={onBack}>
+          {t('auth.changeNumber')}
+        </button>
+        <div className="flex flex-wrap gap-3">
+          {sent?.channel === 'WHATSAPP' && channels.includes('SMS') && (
+            <button type="button" className="font-medium text-brand disabled:text-ink-400" disabled={busy || wait > 0} onClick={() => send('SMS')}>
+              {t('auth.sendBySms')}
+            </button>
+          )}
+          <button type="button" className="font-medium text-brand disabled:text-ink-400" disabled={busy || wait > 0} onClick={() => send()}>
+            {wait > 0 ? t('auth.resendIn', { s: wait }) : t('auth.resendCode')}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+const formatPhoneForDisplay = (phone: string) => {
+  const p = normalizePhone(phone);
+  return p ? `${p.slice(0, 4)} ${p.slice(4, 7)} ${p.slice(7, 10)} ${p.slice(10)}` : phone;
+};
+
 export function RegisterPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const { user } = useAuth();
   const { lang } = useI18n();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<'details' | 'verify' | 'location' | 'password'>('details');
+  const options = useQuery({ queryKey: ['signup-options'], queryFn: () => api.get<SignupOptions>('/auth/signup-options'), staleTime: 60_000 });
+  const needsCode = !!options.data?.phoneVerification;
+  // Proof that the phone was confirmed, tied to the exact number it was sent to.
+  const [proof, setProof] = useState<{ phone: string; token: string } | null>(null);
   const [f, setF] = useState({
     customerType: 'INDIVIDUAL' as 'INDIVIDUAL' | 'BUSINESS',
     fullName: '',
@@ -218,6 +334,7 @@ export function RegisterPage() {
         purchaseCode: f.purchaseCode || null,
         password: f.password,
         language: lang,
+        phoneVerificationToken: proof && proof.phone === normalizePhone(f.phone) ? proof.token : null,
         address: pin && f.addressLine.trim().length >= 3 ? { label: f.label, addressLine: f.addressLine, district: f.district || null, sector: f.sector || null, landmark: f.landmark || null, latitude: pin.lat, longitude: pin.lng } : null,
       });
       await qc.invalidateQueries({ queryKey: ['me'] });
@@ -227,7 +344,10 @@ export function RegisterPage() {
       if (err instanceof ApiError) {
         setError(errorMessage(err));
         if (Object.keys(err.fields).length) setErrors(err.fields);
-        if (err.code === 'DUPLICATE_PHONE' || err.code === 'DUPLICATE_EMAIL' || Object.keys(err.fields).some((k) => ['phone', 'email', 'fullName', 'businessName', 'tin'].includes(k))) setStep(1);
+        if (err.code === 'PHONE_NOT_VERIFIED') {
+          setProof(null);
+          setStep(needsCode ? 'verify' : 'details');
+        } else if (err.code === 'DUPLICATE_PHONE' || err.code === 'DUPLICATE_EMAIL' || Object.keys(err.fields).some((k) => ['phone', 'email', 'fullName', 'businessName', 'tin'].includes(k))) setStep('details');
       } else setError(t('auth.registerFailed'));
     } finally {
       setBusy(false);
@@ -252,7 +372,9 @@ export function RegisterPage() {
     );
   }
 
-  const steps = [t('auth.stepDetails'), t('auth.stepLocation'), t('auth.stepPassword')];
+  const stepKeys = (needsCode ? ['details', 'verify', 'location', 'password'] : ['details', 'location', 'password']) as (typeof step)[];
+  const stepLabel = { details: t('auth.stepDetails'), verify: t('auth.stepConfirmPhone'), location: t('auth.stepLocation'), password: t('auth.stepPassword') };
+  const current = stepKeys.indexOf(step);
   return (
     <AuthShell wide>
       <Link to="/login" className="mb-4 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800">
@@ -260,22 +382,36 @@ export function RegisterPage() {
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">{t('auth.createYourAccount')}</h1>
       <ol className="mt-4 mb-6 flex gap-2 text-xs font-medium" aria-label={t('auth.progress')}>
-        {steps.map((s, i) => (
-          <li key={s} className={cx('flex flex-1 flex-col gap-1.5', i + 1 <= step ? 'text-brand' : 'text-ink-400')}>
-            <span className={cx('h-1 rounded-full', i + 1 <= step ? 'bg-brand' : 'bg-ink-200')} />
-            {i + 1}. {s}
+        {stepKeys.map((k, i) => (
+          <li key={k} className={cx('flex flex-1 flex-col gap-1.5', i <= current ? 'text-brand' : 'text-ink-400')}>
+            <span className={cx('h-1 rounded-full', i <= current ? 'bg-brand' : 'bg-ink-200')} />
+            {i + 1}. {stepLabel[k]}
           </li>
         ))}
       </ol>
       {error && <Alert tone="error" className="mb-4">{error}</Alert>}
 
-      {step === 1 && (
+      {step === 'verify' && (
+        <PhoneCodeStep
+          phone={normalizePhone(f.phone) ?? f.phone}
+          channels={options.data?.channels ?? []}
+          onBack={() => setStep('details')}
+          onVerified={(token) => {
+            setProof({ phone: normalizePhone(f.phone)!, token });
+            setStep('location');
+          }}
+        />
+      )}
+
+      {step === 'details' && (
         <form
           className="space-y-4"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (validateStep1()) setStep(2);
+            if (!validateStep1()) return;
+            const phone = normalizePhone(f.phone)!;
+            setStep(needsCode && proof?.phone !== phone ? 'verify' : 'location');
           }}
         >
           <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={t('auth.accountType')}>
@@ -306,7 +442,7 @@ export function RegisterPage() {
             <Input value={f.fullName} onChange={set('fullName')} autoComplete="name" invalid={!!errors.fullName} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('auth.phone')} required error={errors.phone} hint={t('auth.phoneHint')}>
+            <Field label={t('auth.phone')} required error={errors.phone} hint={proof && proof.phone === normalizePhone(f.phone) ? t('auth.phoneConfirmed') : needsCode ? t('auth.phoneCodeHint') : t('auth.phoneHint')}>
               <Input type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" placeholder="0788 123 456" invalid={!!errors.phone} />
             </Field>
             <Field label={t('auth.emailOptional')} error={errors.email} hint={t('auth.emailHint')}>
@@ -325,7 +461,7 @@ export function RegisterPage() {
         </form>
       )}
 
-      {step === 2 && (
+      {step === 'location' && (
         <div className="space-y-4">
           <p className="text-sm text-ink-600">{t('auth.pinHelp')}</p>
           <LocationPicker value={pin} onChange={setPin} className="h-64" />
@@ -344,17 +480,17 @@ export function RegisterPage() {
             </Field>
           </div>
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setStep(1)}>
+            <Button variant="secondary" onClick={() => setStep('details')}>
               {t('common.back')}
             </Button>
-            <Button className="flex-1" onClick={() => setStep(3)}>
+            <Button className="flex-1" onClick={() => setStep('password')}>
               {pin && f.addressLine.trim().length >= 3 ? t('common.continue') : t('auth.skipForNow')}
             </Button>
           </div>
         </div>
       )}
 
-      {step === 3 && (
+      {step === 'password' && (
         <form className="space-y-4" onSubmit={submit} noValidate>
           <Field label={t('auth.password')} required error={errors.password} hint={t('auth.passwordRule')}>
             <Input type="password" value={f.password} onChange={set('password')} autoComplete="new-password" invalid={!!errors.password} />
@@ -363,7 +499,7 @@ export function RegisterPage() {
             <Input type="password" value={f.confirm} onChange={set('confirm')} autoComplete="new-password" invalid={!!errors.confirm} />
           </Field>
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setStep(2)}>
+            <Button variant="secondary" onClick={() => setStep('location')}>
               {t('common.back')}
             </Button>
             <Button type="submit" className="flex-1" loading={busy}>

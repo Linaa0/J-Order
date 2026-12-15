@@ -4,9 +4,9 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { CUSTOMER_TYPES, LANGUAGES, looksLikeEmail, normalizePhone } from '@jgo/shared';
 import { getDb } from '../db/client';
-import { customerAddresses, customers, roles, sessions, users, verificationTokens } from '../db/schema';
+import { customerAddresses, customers, phoneVerifications, roles, sessions, users, verificationTokens } from '../db/schema';
 import { config, isTest } from '../config';
-import { badRequest, conflict, unauthorized } from '../lib/errors';
+import { AppError, badRequest, conflict, unauthorized } from '../lib/errors';
 import { burnPasswordCheck, hashPassword, isStrongPassword, PASSWORD_RULES, randomToken, sha256, verifyPassword } from '../lib/crypto';
 import { logger } from '../lib/logger';
 import { optionalText, parse, phoneSchema } from '../lib/validate';
@@ -14,7 +14,7 @@ import { authOf, withTx } from '../http/util';
 import { requireAuth, SESSION_COOKIE } from '../http/auth';
 import { audit } from '../services/audit';
 import { outboundMessages } from '../db/schema';
-import { smsConfigured } from '../services/messaging';
+import { codeChannels, deliverCode } from '../services/messaging';
 import crypto from 'node:crypto';
 
 /** Customers who sign up with a phone number only get an undeliverable placeholder e-mail (RFC 2606 ".invalid"). */
@@ -71,6 +71,8 @@ const registerSchema = z
     language: z.enum(LANGUAGES).optional(),
     purchaseCode: optionalText(50),
     password: passwordSchema,
+    /** Proof from /verify-phone/check; required when phone verification is on. */
+    phoneVerificationToken: z.string().trim().max(100).optional().nullable(),
     address: z
       .object({
         label: z.string().trim().min(1).max(60),
@@ -140,6 +142,113 @@ The link is valid for 48 hours.`,
   return config.DEV_EXPOSE_TOKENS ? link : undefined;
 }
 
+/* ------------------------------------------------ phone verification (sign-up) */
+
+/** Whether new accounts must prove the phone number with a code. */
+export function phoneVerificationRequired() {
+  if (config.PHONE_VERIFICATION === 'off') return false;
+  if (config.PHONE_VERIFICATION === 'required') return true;
+  return codeChannels().length > 0;
+}
+
+const CODE_TTL_MIN = 10;
+const RESEND_SECONDS = 60;
+const MAX_CODES_PER_PHONE_HOUR = 5;
+const MAX_CODES_PER_IP_HOUR = 15;
+const MAX_ATTEMPTS = 5;
+const PROOF_TTL_MIN = 30;
+
+const signupCodeHash = (id: number, phone: string, code: string) => sha256(`signup:${id}:${phone}:${code}`);
+
+const CODE_TEXT: Record<string, (code: string) => string> = {
+  en: (c) => `Jibu Gas One: your verification code is ${c}. It expires in ${CODE_TTL_MIN} minutes. Never share it with anyone.`,
+  rw: (c) => `Jibu Gas One: kode yawe yo kwemeza ni ${c}. Izarangira mu minota ${CODE_TTL_MIN}. Ntuzayibwire undi muntu.`,
+  fr: (c) => `Jibu Gas One : votre code de vérification est ${c}. Il expire dans ${CODE_TTL_MIN} minutes. Ne le partagez avec personne.`,
+  sw: (c) => `Jibu Gas One: msimbo wako wa uthibitisho ni ${c}. Unaisha baada ya dakika ${CODE_TTL_MIN}. Usimpe mtu yeyote.`,
+};
+
+const tooMany = (message: string, retryAfter?: number) => new AppError(429, 'TOO_MANY_CODES', message, retryAfter ? { retryAfter } : undefined);
+
+/** What the sign-up screen needs to know before it starts. */
+authRouter.get('/signup-options', (_req, res) => {
+  res.json({ phoneVerification: phoneVerificationRequired(), channels: codeChannels() });
+});
+
+/** Sends a 6-digit code to a phone number that is not registered yet. WhatsApp first, then SMS. */
+authRouter.post('/verify-phone/send', authLimiter, async (req, res) => {
+  const input = parse(z.object({ phone: phoneSchema, channel: z.enum(['WHATSAPP', 'SMS']).optional(), language: z.enum(LANGUAGES).optional() }), req.body);
+  const db = getDb();
+  const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
+  if (taken) throw conflict('An account with this phone number already exists. Try signing in or resetting your password.', 'DUPLICATE_PHONE');
+
+  const hourAgo = new Date(Date.now() - 3600_000);
+  const recent = await db
+    .select({ createdAt: phoneVerifications.createdAt })
+    .from(phoneVerifications)
+    .where(and(eq(phoneVerifications.phone, input.phone), gt(phoneVerifications.createdAt, hourAgo)))
+    .orderBy(sql`${phoneVerifications.createdAt} desc`);
+  if (recent[0]) {
+    const wait = Math.ceil(RESEND_SECONDS - (Date.now() - recent[0].createdAt.getTime()) / 1000);
+    if (wait > 0) throw tooMany(`Please wait ${wait} seconds before asking for a new code.`, wait);
+  }
+  if (recent.length >= MAX_CODES_PER_PHONE_HOUR) throw tooMany('Too many codes were sent to this number. Please try again in an hour.');
+  if (req.ip) {
+    const [{ n }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(phoneVerifications)
+      .where(and(eq(phoneVerifications.ip, req.ip), gt(phoneVerifications.createdAt, hourAgo)));
+    if (n >= MAX_CODES_PER_IP_HOUR) throw tooMany('Too many codes were requested. Please try again in an hour.');
+  }
+
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  const [row] = await db
+    .insert(phoneVerifications)
+    .values({ phone: input.phone, purpose: 'SIGNUP', codeHash: randomToken(24), channel: 'SMS', expiresAt: new Date(Date.now() + CODE_TTL_MIN * 60_000), ip: req.ip ?? null })
+    .returning({ id: phoneVerifications.id });
+  let channel;
+  try {
+    channel = await deliverCode(input.phone, code, (CODE_TEXT[input.language ?? 'rw'] ?? CODE_TEXT.en)(code), input.channel);
+  } catch (e) {
+    await db.delete(phoneVerifications).where(eq(phoneVerifications.id, row.id));
+    const none = e instanceof Error && e.message === 'NO_CODE_CHANNEL';
+    throw new AppError(
+      503,
+      none ? 'VERIFICATION_UNAVAILABLE' : 'CODE_NOT_DELIVERED',
+      none ? 'Phone verification is not available right now. Please contact the company.' : 'We could not send the code. Check the number and try again.',
+    );
+  }
+  await db.update(phoneVerifications).set({ codeHash: signupCodeHash(row.id, input.phone, code), channel }).where(eq(phoneVerifications.id, row.id));
+  res.json({
+    ok: true,
+    channel,
+    expiresInMinutes: CODE_TTL_MIN,
+    resendInSeconds: RESEND_SECONDS,
+    devCode: config.DEV_EXPOSE_TOKENS ? code : undefined,
+  });
+});
+
+/** Checks the code. A correct code returns a one-time proof that /register accepts. */
+authRouter.post('/verify-phone/check', authLimiter, async (req, res) => {
+  const input = parse(z.object({ phone: phoneSchema, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code') }), req.body);
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(phoneVerifications)
+    .where(and(eq(phoneVerifications.phone, input.phone), eq(phoneVerifications.purpose, 'SIGNUP'), isNull(phoneVerifications.verifiedAt)))
+    .orderBy(sql`${phoneVerifications.createdAt} desc`)
+    .limit(1);
+  if (!row || row.expiresAt < new Date()) throw badRequest('This code has expired. Ask for a new one.', undefined, 'CODE_EXPIRED');
+  if (row.attempts >= MAX_ATTEMPTS) throw badRequest('Too many wrong codes. Ask for a new one.', undefined, 'CODE_EXPIRED');
+  const ok = crypto.timingSafeEqual(Buffer.from(signupCodeHash(row.id, input.phone, input.code)), Buffer.from(row.codeHash.padEnd(64).slice(0, 64)));
+  if (!ok) {
+    await db.update(phoneVerifications).set({ attempts: row.attempts + 1 }).where(eq(phoneVerifications.id, row.id));
+    throw badRequest('That code is not correct.', { attemptsLeft: MAX_ATTEMPTS - row.attempts - 1 }, 'BAD_CODE');
+  }
+  const proof = randomToken(32);
+  await db.update(phoneVerifications).set({ verifiedAt: new Date(), proofHash: sha256(proof) }).where(eq(phoneVerifications.id, row.id));
+  res.json({ ok: true, verificationToken: proof });
+});
+
 authRouter.post('/register', authLimiter, async (req, res) => {
   const input = parse(registerSchema, req.body);
   const passwordHash = await hashPassword(input.password);
@@ -152,10 +261,30 @@ authRouter.post('/register', authLimiter, async (req, res) => {
     }
     const [phoneTaken] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
     if (phoneTaken) throw conflict('An account with this phone number already exists. Try signing in or resetting your password.', 'DUPLICATE_PHONE');
+    let phoneVerifiedAt: Date | null = null;
+    if (input.phoneVerificationToken) {
+      // Single use: the proof is consumed together with the account creation.
+      const [proof] = await tx
+        .update(phoneVerifications)
+        .set({ consumedAt: new Date() })
+        .where(
+          and(
+            eq(phoneVerifications.proofHash, sha256(input.phoneVerificationToken)),
+            eq(phoneVerifications.phone, input.phone),
+            isNull(phoneVerifications.consumedAt),
+            gt(phoneVerifications.verifiedAt, new Date(Date.now() - PROOF_TTL_MIN * 60_000)),
+          ),
+        )
+        .returning({ verifiedAt: phoneVerifications.verifiedAt });
+      if (!proof) throw badRequest('Your phone confirmation has expired. Please confirm your number again.', undefined, 'PHONE_NOT_VERIFIED');
+      phoneVerifiedAt = proof.verifiedAt;
+    } else if (phoneVerificationRequired()) {
+      throw badRequest('Please confirm your phone number with the code we send you.', undefined, 'PHONE_NOT_VERIFIED');
+    }
     const email = input.email ?? phoneOnlyEmail(input.phone);
     const [user] = await tx
       .insert(users)
-      .values({ email, phone: input.phone, fullName: input.fullName, passwordHash, roleId: role.id, preferredLanguage: input.language ?? 'rw' })
+      .values({ email, phone: input.phone, phoneVerifiedAt, fullName: input.fullName, passwordHash, roleId: role.id, preferredLanguage: input.language ?? 'rw' })
       .returning();
     const [customer] = await tx
       .insert(customers)
@@ -235,7 +364,7 @@ authRouter.post('/logout', async (req, res) => {
 authRouter.get('/me', async (req, res) => {
   if (!req.auth) return res.json({ user: null });
   const a = req.auth;
-  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt, preferredLanguage: users.preferredLanguage }).from(users).where(eq(users.id, a.user.id));
+  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt, phoneVerifiedAt: users.phoneVerifiedAt, preferredLanguage: users.preferredLanguage }).from(users).where(eq(users.id, a.user.id));
   let customer = null;
   if (a.customerId) {
     const [c] = await getDb().select().from(customers).where(eq(customers.id, a.customerId));
@@ -246,6 +375,7 @@ authRouter.get('/me', async (req, res) => {
       ...a.user,
       emailVerified: !!u?.emailVerifiedAt,
       hasEmail: !/\.invalid$/i.test(a.user.email),
+      phoneVerified: !!u?.phoneVerifiedAt,
       language: u?.preferredLanguage ?? 'rw',
       permissions: [...a.permissions],
       customerId: a.customerId,
@@ -295,16 +425,16 @@ authRouter.post('/forgot-password', authLimiter, async (req, res) => {
     if (active && !/\.invalid$/i.test(user.email)) devLink = await issueToken(user.id, user.email, 'PASSWORD_RESET');
     return res.json({ ok: true, channel: 'EMAIL', devResetLink: devLink });
   }
-  if (!smsConfigured()) return res.json({ ok: true, channel: 'SMS', smsAvailable: false });
+  if (!codeChannels().length && !config.DEV_EXPOSE_TOKENS) return res.json({ ok: true, channel: 'SMS', smsAvailable: false });
   let devCode: string | undefined;
-  if (active && user.phone) devCode = await issuePhoneCode(user.id, user.phone);
+  if (active && user.phone) devCode = await issuePhoneCode(user.id, user.phone, user.preferredLanguage);
   res.json({ ok: true, channel: 'SMS', smsAvailable: true, devResetCode: config.DEV_EXPOSE_TOKENS ? devCode : undefined });
 });
 
 const phoneCodeHash = (phone: string, code: string) => sha256(`phone-reset:${phone}:${code}`);
 
-/** Sends a 6-digit reset code by SMS (valid 15 minutes, single use). */
-async function issuePhoneCode(userId: number, phone: string) {
+/** Sends a 6-digit reset code by WhatsApp or SMS (valid 15 minutes, single use). */
+async function issuePhoneCode(userId: number, phone: string, language = 'rw') {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   const db = getDb();
   await db
@@ -317,14 +447,14 @@ async function issuePhoneCode(userId: number, phone: string) {
     .returning({ id: verificationTokens.id });
   // The stored hash binds the code to this phone number and this token row.
   await db.update(verificationTokens).set({ tokenHash: phoneCodeHash(`${phone}#${row.id}`, code) }).where(eq(verificationTokens.id, row.id));
-  await db.insert(outboundMessages).values({
-    channel: 'SMS',
-    recipient: phone,
-    subject: 'Password reset code',
-    body: `Jibu Gas One: your password reset code is ${code}. It expires in 15 minutes. Never share this code.`,
-    status: 'QUEUED',
-    event: 'PHONE_RESET',
-  });
+  const text: Record<string, string> = {
+    en: `Jibu Gas One: your password reset code is ${code}. It expires in 15 minutes. Never share this code.`,
+    rw: `Jibu Gas One: kode yo guhindura ijambobanga ni ${code}. Izarangira mu minota 15. Ntuzayibwire undi muntu.`,
+    fr: `Jibu Gas One : votre code de réinitialisation est ${code}. Il expire dans 15 minutes. Ne le partagez avec personne.`,
+    sw: `Jibu Gas One: msimbo wako wa kubadilisha nenosiri ni ${code}. Unaisha baada ya dakika 15. Usimpe mtu yeyote.`,
+  };
+  // Never reveal to the caller whether delivery worked (it would reveal that the account exists).
+  await deliverCode(phone, code, text[language] ?? text.en).catch((e) => logger.warn({ err: String(e) }, 'Reset code not delivered'));
   return code;
 }
 

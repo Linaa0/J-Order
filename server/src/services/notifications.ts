@@ -1,5 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import type { NotificationChannel, NotificationEvent, Permission } from '@jgo/shared';
+import { isLanguage, type Language, type NotificationChannel, type NotificationEvent, type Permission } from '@jgo/shared';
+import { TRANSLATED_TEMPLATES } from './notificationTranslations';
 import type { Executor } from '../db/client';
 import {
   notificationTemplates,
@@ -45,7 +46,7 @@ export function renderTemplate(text: string, vars: Record<string, unknown>): str
   });
 }
 
-async function loadTemplate(tx: Executor, event: NotificationEvent, channel: NotificationChannel) {
+async function loadTemplate(tx: Executor, event: NotificationEvent, channel: NotificationChannel, language: string = 'en') {
   const [row] = await tx
     .select()
     .from(notificationTemplates)
@@ -53,7 +54,9 @@ async function loadTemplate(tx: Executor, event: NotificationEvent, channel: Not
   if (row) return row.active ? row : null;
   // E-mail uses the in-app wording unless an administrator wrote a dedicated template.
   if (channel !== 'IN_APP' && channel !== 'EMAIL') return null;
-  const d = DEFAULT_TEMPLATES[event];
+  // No custom template: use the default wording in the recipient's language.
+  const translated = language !== 'en' && isLanguage(language) ? TRANSLATED_TEMPLATES[language as Exclude<Language, 'en'>][event] : null;
+  const d = translated ?? DEFAULT_TEMPLATES[event];
   return { title: d.title, body: d.body };
 }
 
@@ -71,7 +74,8 @@ export async function notifyUser(
   vars: Record<string, unknown>,
   opts: NotifyOptions = {},
 ) {
-  const tpl = await loadTemplate(tx, event, 'IN_APP');
+  const [u] = await tx.select({ language: users.preferredLanguage }).from(users).where(eq(users.id, userId));
+  const tpl = await loadTemplate(tx, event, 'IN_APP', u?.language);
   if (tpl) {
     await tx.insert(notifications).values({
       userId,
@@ -126,19 +130,26 @@ export async function notifyStaff(
   link?: string,
 ) {
   const recipients = await tx
-    .selectDistinct({ id: users.id })
+    .selectDistinct({ id: users.id, language: users.preferredLanguage })
     .from(users)
     .innerJoin(rolePermissions, eq(rolePermissions.roleId, users.roleId))
     .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(and(eq(permissions.code, permission), eq(users.status, 'ACTIVE')));
+  await insertForRecipients(tx, recipients, event, vars, link);
+}
+
+/** One in-app notification per recipient, each in that person's language. */
+async function insertForRecipients(tx: Executor, recipients: { id: number; language: string }[], event: NotificationEvent, vars: Record<string, unknown>, link?: string) {
   if (!recipients.length) return;
-  const tpl = await loadTemplate(tx, event, 'IN_APP');
-  if (!tpl) return;
-  const title = renderTemplate(tpl.title, vars).slice(0, 200);
-  const body = renderTemplate(tpl.body, vars);
-  await tx.insert(notifications).values(
-    recipients.map((r) => ({ userId: r.id, event, title, body, link: link ?? null, severity: DEFAULT_TEMPLATES[event].severity })),
-  );
+  const byLang = new Map<string, number[]>();
+  for (const r of recipients) byLang.set(r.language, [...(byLang.get(r.language) ?? []), r.id]);
+  for (const [language, ids] of byLang) {
+    const tpl = await loadTemplate(tx, event, 'IN_APP', language);
+    if (!tpl) continue;
+    const title = renderTemplate(tpl.title, vars).slice(0, 200);
+    const body = renderTemplate(tpl.body, vars);
+    await tx.insert(notifications).values(ids.map((id) => ({ userId: id, event, title, body, link: link ?? null, severity: DEFAULT_TEMPLATES[event].severity })));
+  }
 }
 
 export async function notifyUsers(tx: Executor, userIds: number[], event: NotificationEvent, vars: Record<string, unknown>, link?: string) {

@@ -45,7 +45,12 @@
     "screenBody": "The problem has been logged. Reload the page, or go back to the home screen.",
     "reload": "Reload",
     "noAccessTitle": "You do not have access to this page",
-    "noAccessBody": "Ask a Super Administrator if you need this permission."
+    "noAccessBody": "Ask a Super Administrator if you need this permission.",
+    "TOO_MANY_CODES": "Too many codes were requested. Please wait a moment and try again.",
+    "VERIFICATION_UNAVAILABLE": "Phone confirmation is not available right now. Please contact the company.",
+    "CODE_NOT_DELIVERED": "We could not send the code. Check the number and try again.",
+    "PHONE_NOT_VERIFIED": "Please confirm your phone number with the code we send you.",
+    "CODE_EXPIRED": "This code has expired or was tried too many times. Ask for a new one."
   },
   "enum": {
     "orderStatus": {
@@ -332,15 +337,15 @@
     "resetIntro": "Enter the phone number or e-mail you use to sign in.",
     "continueReset": "Continue",
     "resetEmailSent": "If an account exists for {email}, a reset link has been sent. It expires in 30 minutes.",
-    "resetSmsSent": "If an account exists for {phone}, we sent a 6-digit code by SMS. It expires in 15 minutes.",
+    "resetSmsSent": "If an account exists for {phone}, we sent a 6-digit code on WhatsApp or by SMS. It expires in 15 minutes.",
     "enterCode": "Enter the code",
-    "resetByWhatsapp": "We cannot send SMS codes right now. Message us on WhatsApp and our team will reset your password.",
+    "resetByWhatsapp": "We cannot send codes right now. Message us on WhatsApp and our team will reset your password.",
     "whatsappResetMessage": "Hello, I need help resetting my password. My account: {contact}",
     "openResetLink": "Open the reset link",
     "chooseNewPassword": "Choose a new password",
     "passwordChanged": "Your password has been changed and other sessions were signed out.",
     "linkMissingToken": "This link is incomplete. Request a new one.",
-    "smsCode": "Code from SMS",
+    "smsCode": "Code from WhatsApp or SMS",
     "smsCodeHint": "Sent to {phone}",
     "newPassword": "New password",
     "confirmNewPassword": "Confirm new password",
@@ -352,7 +357,21 @@
     "otherDevicesSignedOut": "Other signed-in devices will be signed out.",
     "passwordChangedShort": "Password changed",
     "setOwnPassword": "Set your own password",
-    "temporaryPasswordBody": "Your account was given a temporary password. Choose a new one to continue."
+    "temporaryPasswordBody": "Your account was given a temporary password. Choose a new one to continue.",
+    "stepConfirmPhone": "Confirm phone",
+    "confirmPhoneTitle": "Confirm it is your phone",
+    "sendingCode": "Sending a 6-digit code to {phone}…",
+    "codeSentWhatsapp": "We sent a 6-digit code on WhatsApp to {phone}. Open WhatsApp and type the code here.",
+    "codeSentSms": "We sent a 6-digit code by SMS to {phone}. Type it here.",
+    "confirmCode": "Confirm",
+    "changeNumber": "Change number",
+    "sendBySms": "Send by SMS instead",
+    "resendCode": "Send a new code",
+    "resendIn": "New code in {s}s",
+    "codeSixDigits": "Enter the 6-digit code.",
+    "codeWrongLeft": "That code is not correct. {n} tries left.",
+    "phoneConfirmed": "✓ Phone confirmed",
+    "phoneCodeHint": "We will send a code to this number (WhatsApp or SMS) to confirm it is yours."
   },
   "address": {
     "street": "Address / street",
@@ -826,6 +845,10 @@
     "email": {
       "label": "E-mail sending (optional)",
       "hint": "Add SMTP_URL and EMAIL_FROM in Vercel to send e-mails. Phone customers do not need it."
+    },
+    "phoneCodes": {
+      "label": "Phone codes for sign-up and password reset (WhatsApp or SMS)",
+      "hint": "Add WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) or AT_API_KEY + AT_USERNAME (Africa's Talking SMS) in Vercel. Until then, new customers sign up without a code."
     }
   },
   "prod": {

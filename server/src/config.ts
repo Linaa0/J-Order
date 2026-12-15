@@ -43,7 +43,17 @@ const schema = z.object({
   SMTP_URL: z.string().optional(),
   /** Sender shown on e-mails, e.g. "Jibu Gas One <orders@example.rw>" */
   EMAIL_FROM: z.string().optional(),
-  WHATSAPP_PROVIDER: z.enum(['none']).default('none'),
+  /** "meta" = WhatsApp Business Platform (Cloud API), used for sign-up and reset codes. */
+  WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+  WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  /** Name and language of the approved "Authentication" message template that carries the code. */
+  WHATSAPP_OTP_TEMPLATE: z.string().default('verification_code'),
+  WHATSAPP_OTP_TEMPLATE_LANG: z.string().default('en'),
+  /** Authentication templates have a "copy code" button that also needs the code. */
+  WHATSAPP_OTP_BUTTON: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** auto = require a phone code at sign-up whenever WhatsApp or SMS is set up; required; off. */
+  PHONE_VERIFICATION: z.enum(['auto', 'required', 'off']).default('auto'),
   /** Development convenience: include verification/reset links in API responses. Never enable in production. */
   DEV_EXPOSE_TOKENS: bool,
   BOOTSTRAP_ADMIN_EMAIL: z.string().optional(),
@@ -68,9 +78,10 @@ if (isVercel) {
   env.TRUST_PROXY ??= 'true';
   env.UPLOAD_STORAGE ??= 'database';
   env.MAX_UPLOAD_MB ??= '4';
-  if (!env.SMS_PROVIDER && process.env.AT_API_KEY && process.env.AT_USERNAME) env.SMS_PROVIDER = 'africastalking';
   if (!env.EMAIL_PROVIDER && process.env.SMTP_URL) env.EMAIL_PROVIDER = 'smtp';
 }
+if (!env.SMS_PROVIDER && process.env.AT_API_KEY && process.env.AT_USERNAME) env.SMS_PROVIDER = 'africastalking';
+if (!env.WHATSAPP_PROVIDER && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) env.WHATSAPP_PROVIDER = 'meta';
 
 const parsed = schema.safeParse(env);
 if (!parsed.success) {

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../src/db/client';
 import { orders, users } from '../src/db/schema';
-import { client, expect200, setupApp, setupOperations, PASSWORD } from './helpers';
+import { client, expect200, registerCustomer, setupApp, setupOperations, PASSWORD } from './helpers';
 
 describe('Phone sign-in and WhatsApp ordering', () => {
   let ops: Awaited<ReturnType<typeof setupOperations>>;
@@ -105,5 +105,24 @@ describe('Phone sign-in and WhatsApp ordering', () => {
   it('phone-only accounts get an undeliverable placeholder e-mail', async () => {
     const [u] = await getDb().select().from(users).where(eq(users.phone, '+250788000999'));
     expect(u.email).toMatch(/@phone\.invalid$/);
+  });
+
+  it('sends automatic notifications in each customer\'s own language', async () => {
+    const check = async (language: string, expected: RegExp) => {
+      const cust = await registerCustomer(-1.95, 30.09, { language });
+      const methods = expect200(await cust.client.get('/api/public/payment-methods')).body.methods;
+      const placed = await cust.client.post('/api/customer/orders', {
+        items: [{ productId: ops.products.p12.id, quantity: 1 }],
+        addressId: cust.addressId,
+        paymentMethodId: (methods.find((m: any) => m.payOnDelivery) ?? methods[0]).id,
+      });
+      expect(placed.status).toBe(201);
+      const list = expect200(await cust.client.get('/api/notifications')).body.rows;
+      expect(list.some((n: any) => expected.test(n.title))).toBe(true);
+    };
+    await check('rw', /yakiriwe/);
+    await check('fr', /reçue/);
+    await check('sw', /imepokelewa/);
+    await check('en', /received/i);
   });
 });

@@ -125,6 +125,8 @@ export const users = pgTable(
     branchId: integer('branch_id').references(() => branches.id),
     status: varchar('status', { length: 20 }).notNull().default('ACTIVE').$type<'ACTIVE' | 'SUSPENDED'>(),
     emailVerifiedAt: ts('email_verified_at'),
+    /** Set when the person proved they own the phone number with a code. */
+    phoneVerifiedAt: ts('phone_verified_at'),
     lastLoginAt: ts('last_login_at'),
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: ts('locked_until'),
@@ -816,6 +818,26 @@ export const companySettings = pgTable('company_settings', {
  * Uploaded images (product photos, branding, proof of delivery) kept in the
  * database. Used on serverless hosting (Vercel), where the disk is not kept.
  */
+export const phoneVerifications = pgTable(
+  'phone_verifications',
+  {
+    id: serial('id').primaryKey(),
+    phone: varchar('phone', { length: 20 }).notNull(),
+    purpose: varchar('purpose', { length: 20 }).notNull().$type<'SIGNUP'>(),
+    codeHash: varchar('code_hash', { length: 64 }).notNull(),
+    channel: varchar('channel', { length: 12 }).notNull().$type<'WHATSAPP' | 'SMS' | 'DEV'>(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: ts('expires_at').notNull(),
+    verifiedAt: ts('verified_at'),
+    /** Hash of the one-time proof handed to the browser after a correct code. */
+    proofHash: varchar('proof_hash', { length: 64 }),
+    consumedAt: ts('consumed_at'),
+    ip: varchar('ip', { length: 64 }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('phone_verifications_phone_idx').on(t.phone, t.createdAt), index('phone_verifications_ip_idx').on(t.ip, t.createdAt)],
+);
+
 export const storedFiles = pgTable('stored_files', {
   path: varchar('path', { length: 200 }).primaryKey(),
   mimeType: varchar('mime_type', { length: 40 }).notNull(),

@@ -25,7 +25,7 @@ import { authOf, withTx } from '../../http/util';
 import { invalidatePermissionCache, requirePermission } from '../../http/auth';
 import { audit } from '../../services/audit';
 import { DEFAULT_TEMPLATES } from '../../services/notifications';
-import { emailConfigured, retryFailed } from '../../services/messaging';
+import { codeChannels, emailConfigured, retryFailed } from '../../services/messaging';
 import { getSettings, SETTINGS_SCHEMAS, updateSetting } from '../../services/settings';
 
 export const adminRouter = Router();
@@ -379,6 +379,7 @@ adminRouter.get('/setup-status', requirePermission('settings.manage'), async (_r
     { key: 'drivers', label: 'Driver accounts created', done: driversN > 0, href: '/admin/drivers' },
     { key: 'payments', label: 'Payment instructions (merchant code / bank account)', done: methodsNoInfo === 0, href: '/admin/settings', hint: 'Settings → Payment methods.' },
     { key: 'staff', label: 'Staff accounts for the team', done: staff > 0, href: '/admin/users' },
+    { key: 'phoneCodes', label: 'Phone codes for sign-up and password reset (WhatsApp or SMS)', done: codeChannels().length > 0, hint: 'Add WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) or AT_API_KEY + AT_USERNAME (Africa\'s Talking SMS) to the hosting environment variables. Until then, new customers sign up without a code.' },
     { key: 'email', label: 'E-mail sending (password resets, notifications)', done: emailConfigured(), hint: 'Add SMTP_URL and EMAIL_FROM to the hosting environment variables (optional when customers use phone numbers).' },
   ];
   res.json({ items, ready: items.every((i) => i.done), sampleDataPresent: sample > 0, production: config.NODE_ENV === 'production' });
