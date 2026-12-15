@@ -9,6 +9,7 @@ import { CustomerLayout } from './layouts/CustomerLayout';
 import { DriverLayout } from './layouts/DriverLayout';
 import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './pages/auth/AuthPages';
 import { ChangePasswordGate } from './pages/auth/ChangePassword';
+import { t } from './i18n';
 
 // Customer
 const CustomerDashboard = lazy(() => import('./pages/customer/Dashboard'));
@@ -70,8 +71,8 @@ function Need({ perm, children }: { perm: Permission | Permission[]; children: R
     return (
       <div className="grid min-h-[40vh] place-items-center text-center">
         <div>
-          <p className="text-sm font-semibold text-ink-800">You do not have access to this page</p>
-          <p className="mt-1 text-sm text-ink-500">Ask a Super Administrator if you need this permission.</p>
+          <p className="text-sm font-semibold text-ink-800">{t('errors.noAccessTitle')}</p>
+          <p className="mt-1 text-sm text-ink-500">{t('errors.noAccessBody')}</p>
         </div>
       </div>
     );

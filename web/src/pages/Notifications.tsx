@@ -6,6 +6,7 @@ import { api, qs } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { NotificationRow } from '../components/NotificationBell';
 import { Button, Card, EmptyState, ErrorState, LoadingBlock, PageHeader, Pagination, Segmented, cx } from '../components/ui';
+import { t } from '../i18n';
 
 const dot = { info: 'bg-sky-500', success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-red-500' };
 
@@ -30,9 +31,9 @@ export default function Notifications() {
   };
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Notifications" subtitle={q.data ? `${q.data.unread} unread` : undefined} actions={<Button variant="secondary" icon={CheckCheck} onClick={() => readAll.mutate()}>Mark all read</Button>} />
+      <PageHeader title={t('notifications.title')} subtitle={q.data ? t('notifications.unreadCount', { n: q.data.unread }) : undefined} actions={<Button variant="secondary" icon={CheckCheck} onClick={() => readAll.mutate()}>{t('notifications.markAllRead')}</Button>} />
       <div className="mb-3">
-        <Segmented value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }]} />
+        <Segmented value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[{ value: 'all', label: t('notifications.all') }, { value: 'unread', label: t('notifications.unread') }]} />
       </div>
       <Card>
         {q.isLoading ? (
@@ -40,7 +41,7 @@ export default function Notifications() {
         ) : q.error ? (
           <ErrorState error={q.error} />
         ) : !q.data?.rows.length ? (
-          <EmptyState icon={Bell} title="No notifications" description="Updates about orders, payments and deliveries appear here." />
+          <EmptyState icon={Bell} title={t('notifications.emptyTitle')} description={t('notifications.emptyBody')} />
         ) : (
           <ul className="divide-y divide-ink-100">
             {q.data.rows.map((n) => (

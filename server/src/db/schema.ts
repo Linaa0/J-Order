@@ -421,7 +421,7 @@ export const orderStatusHistory = pgTable(
   {
     id: serial('id').primaryKey(),
     orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
-    field: varchar('field', { length: 20 }).notNull().$type<'STATUS' | 'PAYMENT' | 'CLASSIFICATION'>(),
+    field: varchar('field', { length: 20 }).notNull().$type<'STATUS' | 'PAYMENT' | 'CLASSIFICATION' | 'WHATSAPP' | 'CUSTOMER'>(),
     fromValue: varchar('from_value', { length: 30 }),
     toValue: varchar('to_value', { length: 30 }).notNull(),
     actorId: integer('actor_id').references(() => users.id),

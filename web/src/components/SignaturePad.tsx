@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eraser } from 'lucide-react';
 import { Button } from './ui';
+import { t } from '../i18n';
 
 /** Finger / stylus signature capture. Emits a PNG data URL (or null when cleared). */
 export function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void }) {
@@ -58,11 +59,11 @@ export function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) 
   return (
     <div>
       <div className="relative rounded-lg border-2 border-dashed border-ink-300 bg-white">
-        <canvas ref={ref} className="h-36 w-full touch-none" onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerLeave={end} aria-label="Signature area" />
-        {empty && <span className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-ink-400">Customer signs here</span>}
+        <canvas ref={ref} className="h-36 w-full touch-none" onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerLeave={end} aria-label={t('signature.area')} />
+        {empty && <span className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-ink-400">{t('signature.signHere')}</span>}
       </div>
       <Button size="xs" variant="ghost" icon={Eraser} className="mt-1" onClick={clear}>
-        Clear signature
+        {t('signature.clear')}
       </Button>
     </div>
   );

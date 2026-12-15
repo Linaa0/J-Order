@@ -3,8 +3,8 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isInRwanda } from '@jgo/shared';
 import { getDb } from '../db/client';
-import { customerAddresses, customers, orders, paymentMethods, payments, users } from '../db/schema';
-import { badRequest, notFound } from '../lib/errors';
+import { customerAddresses, customers, orders, orderStatusHistory, paymentMethods, payments, users } from '../db/schema';
+import { badRequest, notFound, unprocessable } from '../lib/errors';
 import { decimalString, idParam, isoDate, optionalText, paginationSchema, parse, phoneSchema, timeHHMM } from '../lib/validate';
 import { authOf, withTx } from '../http/util';
 import { requireCustomer } from '../http/auth';
@@ -32,13 +32,25 @@ const profileSchema = z.object({
   phone: phoneSchema,
   tin: z.string().trim().transform((v) => v.replace(/\s/g, '')).refine((v) => v === '' || /^\d{9}$/.test(v), 'A Rwandan TIN has 9 digits').optional().nullable().transform((v) => v || null),
   purchaseCode: optionalText(50),
+  /** Optional e-mail: lets phone-only customers add one (and sign in with it). Empty keeps the current one. */
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(160).optional().nullable().or(z.literal('')).transform((v) => v || null),
 });
 
 customerRouter.put('/profile', async (req, res) => {
   const a = authOf(req);
-  const input = parse(profileSchema, req.body);
+  const { email, ...input } = parse(profileSchema, req.body);
   await withTx(async (tx) => {
     const [before] = await tx.select().from(customers).where(eq(customers.id, a.customerId!));
+    if (email && email !== before.email.toLowerCase()) {
+      const [taken] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email} and ${users.id} <> ${a.user.id}`);
+      if (taken) throw badRequest('An account with this email already exists.', undefined, 'DUPLICATE_EMAIL');
+      await tx.update(users).set({ email, emailVerifiedAt: null }).where(eq(users.id, a.user.id));
+      await tx.update(customers).set({ email }).where(eq(customers.id, a.customerId!));
+    }
+    if (input.phone !== before.phone) {
+      const [taken] = await tx.select({ id: users.id }).from(users).where(sql`${users.phone} = ${input.phone} and ${users.id} <> ${a.user.id}`);
+      if (taken) throw badRequest('An account with this phone number already exists.', undefined, 'DUPLICATE_PHONE');
+    }
     if (before.customerType === 'BUSINESS' && !input.tin) throw badRequest('TIN is required for business accounts.');
     const identityChanged = before.tin !== input.tin || before.displayName !== input.displayName;
     await tx
@@ -216,6 +228,40 @@ customerRouter.post('/orders/:id/payments', async (req, res) => {
   );
   const payment = await withTx((tx) => submitCustomerPayment(tx, a, { ...input, orderId: parse(idParam, req.params.id) }));
   res.status(201).json({ payment });
+});
+
+/**
+ * The customer sent this order to the company on WhatsApp (click-to-chat).
+ * Recorded once in the order history so the customer and staff both see it.
+ */
+customerRouter.post('/orders/:id/whatsapp', async (req, res) => {
+  const a = authOf(req);
+  const id = parse(idParam, req.params.id);
+  await withTx(async (tx) => {
+    const [o] = await tx.select().from(orders).where(and(eq(orders.id, id), eq(orders.customerId, a.customerId!)));
+    if (!o) throw notFound('Order');
+    if (o.whatsappSentAt) return;
+    await tx.update(orders).set({ whatsappSentAt: new Date(), updatedAt: new Date() }).where(eq(orders.id, id));
+    await tx.insert(orderStatusHistory).values({ orderId: id, field: 'WHATSAPP', fromValue: null, toValue: 'SENT', actorId: a.user.id });
+    await audit(tx, a, { action: 'order.whatsapp_sent', entityType: 'order', entityId: id, summary: `Order ${o.orderNumber} sent to the company on WhatsApp` });
+  });
+  res.json({ ok: true });
+});
+
+/** The customer confirms they received a delivered order (shown to staff in the history). */
+customerRouter.post('/orders/:id/confirm-delivery', async (req, res) => {
+  const a = authOf(req);
+  const id = parse(idParam, req.params.id);
+  await withTx(async (tx) => {
+    const [o] = await tx.select().from(orders).where(and(eq(orders.id, id), eq(orders.customerId, a.customerId!)));
+    if (!o) throw notFound('Order');
+    if (o.status !== 'DELIVERED') throw unprocessable('You can confirm receipt once the order has been delivered.', 'NOT_DELIVERED');
+    if (o.customerConfirmedDeliveryAt) return;
+    await tx.update(orders).set({ customerConfirmedDeliveryAt: new Date(), updatedAt: new Date() }).where(eq(orders.id, id));
+    await tx.insert(orderStatusHistory).values({ orderId: id, field: 'CUSTOMER', fromValue: null, toValue: 'CONFIRMED_DELIVERY', actorId: a.user.id });
+    await audit(tx, a, { action: 'order.customer_confirmed', entityType: 'order', entityId: id, summary: `Customer confirmed receipt of order ${o.orderNumber}` });
+  });
+  res.json({ ok: true });
 });
 
 customerRouter.get('/orders/:id/invoice', async (req, res) => {

@@ -8,6 +8,8 @@ import { AuthProvider } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
 import { ToastProvider } from './components/ui';
 import { App } from './App';
+import { I18nProvider } from './i18n';
+import { LanguageGate, LanguageSync } from './components/Language';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,13 +30,18 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <ToastProvider>
-          <BrandingProvider>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </BrandingProvider>
-        </ToastProvider>
+        <I18nProvider>
+          <ToastProvider>
+            <BrandingProvider>
+              <LanguageGate>
+                <AuthProvider>
+                  <LanguageSync />
+                  <App />
+                </AuthProvider>
+              </LanguageGate>
+            </BrandingProvider>
+          </ToastProvider>
+        </I18nProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

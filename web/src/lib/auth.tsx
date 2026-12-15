@@ -13,6 +13,9 @@ export interface Me {
   isStaff: boolean;
   mustChangePassword: boolean;
   emailVerified: boolean;
+  /** False for phone-only accounts (they have a placeholder address). */
+  hasEmail: boolean;
+  language: string;
   permissions: Permission[];
   customerId: number | null;
   driverId: number | null;

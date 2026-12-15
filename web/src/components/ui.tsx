@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, Search, X, XCircle, type LucideIcon } from 'lucide-react';
 import { ApiError } from '../lib/api';
+import { t, errorMessage } from '../i18n';
 
 export const cx = clsx;
 
@@ -120,14 +121,14 @@ export function Checkbox({ label, checked, onChange, disabled, description }: { 
   );
 }
 
-export function SearchInput({ value, onChange, placeholder = 'Search…', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+export function SearchInput({ value, onChange, placeholder = t('common.search'), className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
   const [local, setLocal] = useState(value);
   useEffect(() => {
     setLocal(value);
   }, [value]);
   useEffect(() => {
-    const t = setTimeout(() => local !== value && onChange(local), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => local !== value && onChange(local), 300);
+    return () => clearTimeout(timer);
   }, [local]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={cx('relative', className)}>
@@ -252,15 +253,15 @@ export function EmptyState({ icon: Icon = Info, title, description, action }: { 
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const msg = error instanceof ApiError ? error.message : 'Something went wrong while loading this data.';
+  const msg = error instanceof ApiError ? errorMessage(error) : t('common.loadFailedBody');
   return (
     <div className="flex flex-col items-center px-6 py-10 text-center">
       <XCircle className="size-8 text-red-500" />
-      <p className="mt-2 text-sm font-medium text-ink-800">Could not load</p>
+      <p className="mt-2 text-sm font-medium text-ink-800">{t('common.loadFailed')}</p>
       <p className="mt-1 max-w-md text-sm text-ink-500">{msg}</p>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
-          Try again
+          {t('common.tryAgain')}
         </Button>
       )}
     </div>
@@ -299,8 +300,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = useCallback((tone: Toast['tone'], message: string) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, tone, message }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 7000 : 4000);
+    setToasts((list) => [...list, { id, tone, message }]);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), tone === 'error' ? 7000 : 4000);
   }, []);
   return (
     <ToastCtx.Provider value={{ push }}>
@@ -324,7 +325,7 @@ export function useToast() {
   const ctx = useContext(ToastCtx)!;
   return {
     success: (m: string) => ctx.push('success', m),
-    error: (e: unknown) => ctx.push('error', e instanceof Error ? e.message : String(e)),
+    error: (e: unknown) => ctx.push('error', e instanceof ApiError ? errorMessage(e) : e instanceof Error ? e.message : String(e)),
     info: (m: string) => ctx.push('info', m),
   };
 }
@@ -354,7 +355,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
             <h2 className="text-base font-semibold text-ink-900">{title}</h2>
             {description && <p className="mt-1 text-sm text-ink-500">{description}</p>}
           </div>
-          <IconButton icon={X} label="Close" onClick={onClose} data-close />
+          <IconButton icon={X} label={t('common.close')} onClick={onClose} data-close />
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-ink-100 px-5 py-3">{footer}</div>}
@@ -371,7 +372,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = 'Confirm',
+  confirmLabel = t('common.confirm'),
   tone = 'primary',
   reasonLabel,
   reasonRequired,
@@ -404,7 +405,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant={tone} loading={loading} disabled={reasonRequired && reason.trim().length < 3} onClick={() => onConfirm(reason.trim())}>
             {confirmLabel}
@@ -476,14 +477,14 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   return (
     <div className="flex items-center justify-between gap-3 border-t border-ink-100 px-4 py-2.5 text-sm text-ink-600">
       <span className="tabular">
-        {from}–{to} of {total.toLocaleString()}
+        {t('common.rangeOf', { from, to, total: total.toLocaleString() })}
       </span>
       <div className="flex items-center gap-1">
-        <IconButton icon={ChevronLeft} label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="disabled:opacity-40" />
+        <IconButton icon={ChevronLeft} label={t('common.previousPage')} disabled={page <= 1} onClick={() => onPage(page - 1)} className="disabled:opacity-40" />
         <span className="tabular px-2 text-xs">
-          Page {page} / {pages}
+          {t('common.pageOf', { page, pages })}
         </span>
-        <IconButton icon={ChevronRight} label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="disabled:opacity-40" />
+        <IconButton icon={ChevronRight} label={t('common.nextPage')} disabled={page >= pages} onClick={() => onPage(page + 1)} className="disabled:opacity-40" />
       </div>
     </div>
   );

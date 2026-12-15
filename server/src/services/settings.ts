@@ -16,6 +16,7 @@ export const SETTINGS_SCHEMAS: { [K in SettingsKey]: z.ZodType<AllSettings[K]> }
     legalName: z.string().trim().max(200),
     tin: z.string().trim().max(20),
     phone: z.string().trim().max(40),
+    whatsapp: z.string().trim().max(40).default(''),
     email: z.string().trim().max(160),
     address: z.string().trim().max(300),
     website: z.string().trim().max(200),

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { cx, EmptyState, ErrorState, LoadingBlock } from './ui';
 import type { LucideIcon } from 'lucide-react';
+import { t } from '../i18n';
 
 export interface Column<T> {
   key: string;
@@ -45,7 +46,7 @@ export function DataTable<T>({
 }) {
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (loading && !rows) return <LoadingBlock rows={6} />;
-  if (!rows?.length) return <EmptyState title={empty?.title ?? 'Nothing here yet'} description={empty?.description} icon={empty?.icon} action={empty?.action} />;
+  if (!rows?.length) return <EmptyState title={empty?.title ?? t('common.nothingYet')} description={empty?.description} icon={empty?.icon} action={empty?.action} />;
   return (
     <div className={cx('scroll-thin relative overflow-x-auto', loading && 'opacity-60')}>
       <table className="w-full border-collapse text-sm">

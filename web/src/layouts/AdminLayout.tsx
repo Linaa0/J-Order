@@ -28,6 +28,8 @@ import { Wordmark } from '../lib/branding';
 import { NotificationBell } from '../components/NotificationBell';
 import { UserMenu } from '../components/UserMenu';
 import { cx } from '../components/ui';
+import { LanguageSwitcher } from '../components/Language';
+import { t } from '../i18n';
 
 interface NavItem {
   to: string;
@@ -39,34 +41,34 @@ interface NavItem {
 
 const NAV: { section: string; items: NavItem[] }[] = [
   {
-    section: 'Operations',
+    section: 'admin.nav.secOperations',
     items: [
-      { to: '/admin', label: 'Overview', icon: LayoutDashboard, perm: ['reports.view'], end: true },
-      { to: '/admin/orders', label: 'Orders', icon: ClipboardList, perm: ['orders.view'] },
-      { to: '/admin/dispatch', label: 'Dispatch board', icon: Map, perm: ['dispatch.view'] },
-      { to: '/admin/groups', label: 'Grouped deliveries', icon: Waypoints, perm: ['dispatch.view'] },
-      { to: '/admin/deliveries', label: 'Trips & routes', icon: Route, perm: ['dispatch.view'] },
+      { to: '/admin', label: 'admin.nav.overview', icon: LayoutDashboard, perm: ['reports.view'], end: true },
+      { to: '/admin/orders', label: 'admin.nav.orders', icon: ClipboardList, perm: ['orders.view'] },
+      { to: '/admin/dispatch', label: 'admin.nav.dispatchBoard', icon: Map, perm: ['dispatch.view'] },
+      { to: '/admin/groups', label: 'admin.nav.groupedDeliveries', icon: Waypoints, perm: ['dispatch.view'] },
+      { to: '/admin/deliveries', label: 'admin.nav.tripsRoutes', icon: Route, perm: ['dispatch.view'] },
     ],
   },
   {
-    section: 'Resources',
+    section: 'admin.nav.secResources',
     items: [
-      { to: '/admin/fleet', label: 'Fleet', icon: Truck, perm: ['fleet.view', 'dispatch.view'] },
-      { to: '/admin/drivers', label: 'Drivers', icon: UserCog, perm: ['drivers.view', 'dispatch.view'] },
-      { to: '/admin/customers', label: 'Customers', icon: Users, perm: ['customers.view'] },
-      { to: '/admin/products', label: 'Products', icon: Cylinder, perm: ['products.manage'] },
-      { to: '/admin/inventory', label: 'Inventory', icon: Boxes, perm: ['inventory.view'] },
-      { to: '/admin/payments', label: 'Payments', icon: Wallet, perm: ['payments.view'] },
+      { to: '/admin/fleet', label: 'admin.nav.fleet', icon: Truck, perm: ['fleet.view', 'dispatch.view'] },
+      { to: '/admin/drivers', label: 'admin.nav.drivers', icon: UserCog, perm: ['drivers.view', 'dispatch.view'] },
+      { to: '/admin/customers', label: 'admin.nav.customers', icon: Users, perm: ['customers.view'] },
+      { to: '/admin/products', label: 'admin.nav.products', icon: Cylinder, perm: ['products.manage'] },
+      { to: '/admin/inventory', label: 'admin.nav.inventory', icon: Boxes, perm: ['inventory.view'] },
+      { to: '/admin/payments', label: 'admin.nav.payments', icon: Wallet, perm: ['payments.view'] },
     ],
   },
   {
-    section: 'Insights & admin',
+    section: 'admin.nav.secInsights',
     items: [
-      { to: '/admin/reports', label: 'Reports & analytics', icon: BarChart3, perm: ['reports.view'] },
-      { to: '/admin/notifications', label: 'Notifications', icon: Bell, perm: [] },
-      { to: '/admin/users', label: 'Users & roles', icon: ShieldCheck, perm: ['users.manage'] },
-      { to: '/admin/audit', label: 'Audit log', icon: FileClock, perm: ['audit.view'] },
-      { to: '/admin/settings', label: 'Settings', icon: Settings, perm: ['settings.manage', 'branches.manage'] },
+      { to: '/admin/reports', label: 'admin.nav.reports', icon: BarChart3, perm: ['reports.view'] },
+      { to: '/admin/notifications', label: 'admin.nav.notifications', icon: Bell, perm: [] },
+      { to: '/admin/users', label: 'admin.nav.users', icon: ShieldCheck, perm: ['users.manage'] },
+      { to: '/admin/audit', label: 'admin.nav.audit', icon: FileClock, perm: ['audit.view'] },
+      { to: '/admin/settings', label: 'admin.nav.settings', icon: Settings, perm: ['settings.manage', 'branches.manage'] },
     ],
   },
 ];
@@ -74,13 +76,13 @@ const NAV: { section: string; items: NavItem[] }[] = [
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can } = useAuth();
   return (
-    <nav className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main">
+    <nav className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label={t('nav.main')}>
       {NAV.map((s) => {
         const items = s.items.filter((i) => !i.perm.length || i.perm.some((p) => can(p)));
         if (!items.length) return null;
         return (
           <div key={s.section}>
-            <p className="px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-wider text-white/40 uppercase">{s.section}</p>
+            <p className="px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-wider text-white/40 uppercase">{t(s.section)}</p>
             <ul className="space-y-0.5">
               {items.map((i) => (
                 <li key={i.to}>
@@ -96,7 +98,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     }
                   >
                     <i.icon className="size-[17px] shrink-0 opacity-90" />
-                    {i.label}
+                    {t(i.label)}
                   </NavLink>
                 </li>
               ))}
@@ -127,7 +129,7 @@ export function AdminLayout() {
           <Wordmark light />
         </div>
         <Sidebar />
-        <p className="px-5 py-3 text-[11px] text-white/35">Staff console</p>
+        <p className="px-5 py-3 text-[11px] text-white/35">{t('admin.nav.staffConsole')}</p>
       </aside>
 
       {/* Mobile drawer */}
@@ -137,7 +139,7 @@ export function AdminLayout() {
           <aside className="absolute inset-y-0 left-0 flex w-[270px] flex-col bg-brand-ink shadow-pop">
             <div className="flex h-14 items-center justify-between px-4">
               <Wordmark light />
-              <button aria-label="Close menu" onClick={() => setMobileOpen(false)} className="grid size-8 place-items-center rounded-lg text-white/80 hover:bg-white/10">
+              <button aria-label={t('admin.nav.closeMenu')} onClick={() => setMobileOpen(false)} className="grid size-8 place-items-center rounded-lg text-white/80 hover:bg-white/10">
                 <X className="size-5" />
               </button>
             </div>
@@ -148,7 +150,7 @@ export function AdminLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-[1000] flex h-14 shrink-0 items-center gap-3 border-b border-ink-200 bg-white/95 px-3 backdrop-blur sm:px-5">
-          <button aria-label="Open menu" onClick={() => setMobileOpen(true)} className="grid size-9 place-items-center rounded-lg text-ink-600 hover:bg-ink-100 lg:hidden">
+          <button aria-label={t('admin.nav.openMenu')} onClick={() => setMobileOpen(true)} className="grid size-9 place-items-center rounded-lg text-ink-600 hover:bg-ink-100 lg:hidden">
             <Menu className="size-5" />
           </button>
           {can('orders.view') && (
@@ -163,13 +165,14 @@ export function AdminLayout() {
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search order no., customer, TIN, purchase code…"
-                aria-label="Search orders"
+                placeholder={t('admin.nav.searchPlaceholder')}
+                aria-label={t('admin.nav.searchOrders')}
                 className="h-9 w-full rounded-lg border border-transparent bg-ink-100 pr-3 pl-9 text-sm placeholder:text-ink-400 focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/20 focus:outline-none"
               />
             </form>
           )}
           <div className="ml-auto flex items-center gap-1.5">
+            <LanguageSwitcher />
             <NotificationBell allHref="/admin/notifications" />
             <UserMenu />
           </div>

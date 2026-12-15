@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useCart } from '../../lib/cart';
 import { useConfig } from '../../lib/branding';
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingBlock, PageHeader, cx } from '../../components/ui';
+import { t } from '../../i18n';
 
 export interface CatalogueProduct {
   id: number;
@@ -29,11 +30,11 @@ export function QtyStepper({ value, max, onChange, size = 'md' }: { value: numbe
   const h = size === 'sm' ? 'h-8' : 'h-10';
   return (
     <div className={cx('inline-flex items-center rounded-lg border border-ink-200 bg-white', h)}>
-      <button type="button" aria-label="Decrease quantity" className={cx('grid place-items-center text-ink-600 hover:bg-ink-50 disabled:opacity-40', size === 'sm' ? 'w-8' : 'w-10', h)} disabled={value <= 0} onClick={() => onChange(value - 1)}>
+      <button type="button" aria-label={t('shop.decrease')} className={cx('grid place-items-center text-ink-600 hover:bg-ink-50 disabled:opacity-40', size === 'sm' ? 'w-8' : 'w-10', h)} disabled={value <= 0} onClick={() => onChange(value - 1)}>
         <Minus className="size-4" />
       </button>
       <input
-        aria-label="Quantity"
+        aria-label={t('orders.qty')}
         inputMode="numeric"
         className={cx('tabular w-12 border-x border-ink-200 text-center text-sm font-medium focus:outline-none', h)}
         value={value}
@@ -42,7 +43,7 @@ export function QtyStepper({ value, max, onChange, size = 'md' }: { value: numbe
           onChange(Math.min(max, n));
         }}
       />
-      <button type="button" aria-label="Increase quantity" className={cx('grid place-items-center text-ink-600 hover:bg-ink-50 disabled:opacity-40', size === 'sm' ? 'w-8' : 'w-10', h)} disabled={value >= max} onClick={() => onChange(value + 1)}>
+      <button type="button" aria-label={t('shop.increase')} className={cx('grid place-items-center text-ink-600 hover:bg-ink-50 disabled:opacity-40', size === 'sm' ? 'w-8' : 'w-10', h)} disabled={value >= max} onClick={() => onChange(value + 1)}>
         <Plus className="size-4" />
       </button>
     </div>
@@ -67,13 +68,13 @@ export default function Shop() {
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div>
-        <PageHeader title="Order LPG" subtitle="Choose cylinder sizes and quantities. Prices include the gas; delivery details come next." />
+        <PageHeader title={t('shop.title')} subtitle={t('shop.subtitle')} />
         {q.isLoading ? (
           <LoadingBlock />
         ) : q.error ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : !products.length ? (
-          <EmptyState icon={Cylinder} title="No products available right now" description="Please check back soon or contact customer support." />
+          <EmptyState icon={Cylinder} title={t('shop.noProducts')} description={t('shop.noProductsBody')} />
         ) : (
           categories.map((c) => (
             <section key={c} className="mb-8">
@@ -97,12 +98,12 @@ export default function Shop() {
                           )}
                           {!p.inStock && (
                             <Badge tone="red" className="absolute top-2 left-2">
-                              Out of stock
+                              {t('shop.outOfStock')}
                             </Badge>
                           )}
                           {p.inStock && p.available <= 10 && (
                             <Badge tone="amber" className="absolute top-2 left-2">
-                              Only {p.available} left
+                              {t('shop.onlyLeft', { n: p.available })}
                             </Badge>
                           )}
                         </div>
@@ -110,13 +111,13 @@ export default function Shop() {
                           <h3 className="font-semibold">{p.name}</h3>
                           {p.description && <p className="mt-1 line-clamp-2 text-xs text-ink-500">{p.description}</p>}
                           <p className="mt-2 flex items-center gap-1 text-xs text-ink-500">
-                            <Weight className="size-3.5" /> {formatWeight(p.deliveryWeightKg)} delivered weight
+                            <Weight className="size-3.5" /> {t('shop.deliveredWeight', { weight: formatWeight(p.deliveryWeightKg) })}
                           </p>
                           <div className="mt-auto flex items-end justify-between gap-2 pt-4">
                             <p className="tabular text-lg font-semibold">{formatMoney(p.unitPrice)}</p>
                             {qty === 0 ? (
                               <Button size="sm" icon={Plus} disabled={!p.inStock} onClick={() => cart.set(p.id, 1)}>
-                                Add
+                                {t('shop.add')}
                               </Button>
                             ) : (
                               <QtyStepper value={qty} max={max} onChange={(v) => cart.set(p.id, v)} size="sm" />
@@ -136,11 +137,11 @@ export default function Shop() {
         <Card>
           <div className="border-b border-ink-100 px-4 py-3">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <ShoppingCart className="size-4" /> Your order
+              <ShoppingCart className="size-4" /> {t('shop.yourOrder')}
             </h2>
           </div>
           {!lines.length ? (
-            <p className="px-4 py-8 text-center text-sm text-ink-500">Add cylinders to start your order.</p>
+            <p className="px-4 py-8 text-center text-sm text-ink-500">{t('shop.emptyCart')}</p>
           ) : (
             <div className="p-4">
               <ul className="space-y-2.5 text-sm">
@@ -158,33 +159,33 @@ export default function Shop() {
               </ul>
               <dl className="mt-4 space-y-1.5 border-t border-ink-100 pt-3 text-sm">
                 <div className="flex justify-between text-ink-600">
-                  <dt>Cylinders</dt>
+                  <dt>{t('orders.totalCylinders')}</dt>
                   <dd className="tabular">{totals!.totalQuantity}</dd>
                 </div>
                 <div className="flex justify-between text-ink-600">
-                  <dt>Delivery weight</dt>
+                  <dt>{t('orders.totalWeight')}</dt>
                   <dd className="tabular">{formatWeight(totals!.totalWeightKg)}</dd>
                 </div>
                 <div className="flex justify-between text-ink-600">
-                  <dt>Subtotal</dt>
+                  <dt>{t('orders.subtotal')}</dt>
                   <dd className="tabular">{formatMoney(totals!.subtotal)}</dd>
                 </div>
                 <div className="flex justify-between text-xs text-ink-500">
-                  <dt>Delivery fee</dt>
-                  <dd>{deliveryFees.mode === 'NONE' ? 'Free' : deliveryFees.mode === 'FLAT' ? formatMoney(totals!.deliveryFee) : 'Calculated at checkout'}</dd>
+                  <dt>{t('orders.deliveryFee')}</dt>
+                  <dd>{deliveryFees.mode === 'NONE' ? t('checkout.free') : deliveryFees.mode === 'FLAT' ? formatMoney(totals!.deliveryFee) : t('shop.feeAtCheckout')}</dd>
                 </div>
               </dl>
               <Button className="mt-4 w-full" size="lg" variant="accent" onClick={() => nav('/app/checkout')}>
-                Continue to delivery
+                {t('shop.continueToDelivery')}
               </Button>
               <button className="mt-2 w-full text-center text-xs text-ink-500 hover:text-ink-800" onClick={cart.clear}>
-                Clear order
+                {t('shop.clear')}
               </button>
             </div>
           )}
         </Card>
         <p className="mt-3 px-1 text-xs text-ink-500">
-          Questions about sizes? <Link to="/app" className="text-brand hover:underline">Contact support</Link>.
+          {t('shop.questions')} <Link to="/app" className="text-brand hover:underline">{t('shop.contactSupport')}</Link>
         </p>
       </aside>
     </div>

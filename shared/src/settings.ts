@@ -9,6 +9,8 @@ export interface CompanySettings {
   legalName: string;
   tin: string;
   phone: string;
+  /** WhatsApp number customers send their orders to (international format). */
+  whatsapp: string;
   email: string;
   address: string;
   website: string;
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
     legalName: '',
     tin: '',
     phone: '',
+    whatsapp: '+250789994422',
     email: '',
     address: 'Kigali, Rwanda',
     website: '',

@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { Crosshair } from 'lucide-react';
 import { Button, cx } from './ui';
+import { t } from '../i18n';
 
 export const KIGALI: [number, number] = [-1.9441, 30.0619];
 const TILE_URL = import.meta.env.VITE_MAP_TILE_URL ?? 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -97,7 +98,7 @@ export function MapView({ markers = [], depot, routes = [], vehicles = [], class
         {depot && (
           <Marker position={[depot.lat, depot.lng]} icon={depotIcon}>
             <Tooltip direction="top" offset={[0, -12]}>
-              {depot.name ?? 'Depot'}
+              {depot.name ?? t('map.depot')}
             </Tooltip>
           </Marker>
         )}
@@ -111,7 +112,7 @@ export function MapView({ markers = [], depot, routes = [], vehicles = [], class
           <Marker key={`v-${v.id}`} position={[v.lat, v.lng]} icon={truckIcon(!!v.stale)}>
             <Tooltip direction="top" offset={[0, -12]}>
               {v.label}
-              {v.at ? ` · location shared ${v.at}` : ''}
+              {v.at ? ` · ${t('map.locationShared', { time: v.at })}` : ''}
               {v.stale ? ' (stale)' : ''}
             </Tooltip>
           </Marker>
@@ -142,7 +143,7 @@ export function LocationPicker({ value, onChange, className }: { value: { lat: n
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => onChange({ lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) }),
-      () => alert('We could not read your location. Please tap the map to place the pin.'),
+      () => alert(t('map.locationFailed')),
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
@@ -169,11 +170,11 @@ export function LocationPicker({ value, onChange, className }: { value: { lat: n
       </MapContainer>
       <div className="absolute top-2 right-2 z-[500]">
         <Button size="sm" variant="secondary" icon={Crosshair} onClick={locate}>
-          Use my location
+          {t('map.useMyLocation')}
         </Button>
       </div>
       {!value && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[500] mx-auto w-fit rounded-md bg-ink-900/80 px-2.5 py-1 text-xs text-white">Tap the map to drop a pin at the delivery point</div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[500] mx-auto w-fit rounded-md bg-ink-900/80 px-2.5 py-1 text-xs text-white">{t('map.tapToPin')}</div>
       )}
     </div>
   );

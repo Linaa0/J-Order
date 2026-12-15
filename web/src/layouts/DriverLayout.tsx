@@ -5,6 +5,8 @@ import { Wordmark } from '../lib/branding';
 import { NotificationBell } from '../components/NotificationBell';
 import { UserMenu } from '../components/UserMenu';
 import { outbox, useOutbox } from '../lib/outbox';
+import { LanguageSwitcher } from '../components/Language';
+import { t } from '../i18n';
 
 function SyncBanner() {
   const { pending, online, syncing } = useOutbox();
@@ -12,7 +14,7 @@ function SyncBanner() {
   return (
     <div className={`flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-medium ${online ? 'bg-amber-100 text-amber-900' : 'bg-ink-800 text-white'}`} role="status">
       {online ? <RefreshCw className={`size-3.5 ${syncing ? 'animate-spin' : ''}`} /> : <CloudOff className="size-3.5" />}
-      {online ? `Syncing ${pending} saved update(s)…` : `Offline — ${pending ? `${pending} update(s) saved on this phone and will sync automatically` : 'updates will be saved and synced when you reconnect'}`}
+      {online ? t('driver.syncing', { n: pending }) : pending ? t('driver.offlinePending', { n: pending }) : t('driver.offline')}
     </div>
   );
 }
@@ -21,8 +23,8 @@ export function DriverLayout() {
   const [, setTick] = useState(0);
   useEffect(() => {
     outbox.start();
-    const t = setInterval(() => setTick((x) => x + 1), 60_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setTick((x) => x + 1), 60_000);
+    return () => clearInterval(timer);
   }, []);
   return (
     <div className="flex min-h-full flex-col bg-ink-50">
@@ -32,6 +34,7 @@ export function DriverLayout() {
             <Wordmark light />
           </Link>
           <div className="ml-auto flex items-center gap-1">
+            <LanguageSwitcher dark />
             <NotificationBell allHref="/driver/notifications" dark />
             <UserMenu dark />
           </div>

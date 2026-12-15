@@ -251,6 +251,7 @@ export default function Settings() {
                   ['legalName', 'Legal name'],
                   ['tin', 'Company TIN'],
                   ['phone', 'Customer support phone'],
+                  ['whatsapp', 'WhatsApp number for orders'],
                   ['email', 'Customer support e-mail'],
                   ['website', 'Website'],
                   ['address', 'Address'],

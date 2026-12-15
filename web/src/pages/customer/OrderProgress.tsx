@@ -1,11 +1,12 @@
 import { Check, X } from 'lucide-react';
 import { TRACKING_STEPS, trackingIndex } from '../../components/status';
 import { cx } from '../../components/ui';
+import { t } from '../../i18n';
 
 /** Horizontal (desktop) / vertical (mobile) progress tracker for customers. */
 export function OrderProgress({ status }: { status: string }) {
   if (['CANCELLED', 'REJECTED', 'FAILED_DELIVERY'].includes(status)) {
-    const label = status === 'CANCELLED' ? 'Order cancelled' : status === 'REJECTED' ? 'Order not accepted' : 'Delivery unsuccessful — we will contact you to reschedule';
+    const label = status === 'CANCELLED' ? t('orders.cancelled') : status === 'REJECTED' ? t('progress.rejected') : t('progress.failed');
     return (
       <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
         <X className="size-4" /> {label}
@@ -14,7 +15,7 @@ export function OrderProgress({ status }: { status: string }) {
   }
   const current = trackingIndex(status);
   return (
-    <ol className="grid grid-cols-6 gap-1" aria-label="Order progress">
+    <ol className="grid grid-cols-6 gap-1" aria-label={t('tracking.progress')}>
       {TRACKING_STEPS.map((s, i) => {
         const done = i < current || status === 'DELIVERED';
         const active = i === current && status !== 'DELIVERED';

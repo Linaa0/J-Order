@@ -1,4 +1,5 @@
 export { formatMoney, formatWeight } from '@jgo/shared';
+import { intlLocale, t } from '../i18n';
 
 const TZ = 'Africa/Kigali';
 
@@ -7,34 +8,34 @@ export function fmtDate(v: string | Date | null | undefined, opts: Intl.DateTime
   // Plain dates (YYYY-MM-DD) are calendar dates — format without timezone shifting.
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
     const [y, m, d] = v.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC', ...opts });
+    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(intlLocale(), { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC', ...opts });
   }
   const d = v instanceof Date ? v : new Date(v);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: TZ, ...opts });
+  return d.toLocaleDateString(intlLocale(), { day: '2-digit', month: 'short', year: 'numeric', timeZone: TZ, ...opts });
 }
 
 export function fmtDateTime(v: string | Date | null | undefined) {
   if (!v) return '—';
   const d = v instanceof Date ? v : new Date(v);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TZ });
+  return d.toLocaleString(intlLocale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TZ });
 }
 
 export function fmtTime(v: string | Date | null | undefined) {
   if (!v) return '—';
   const d = v instanceof Date ? v : new Date(v);
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+  return d.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit', timeZone: TZ });
 }
 
 export function fmtRelative(v: string | Date | null | undefined) {
   if (!v) return '—';
   const d = v instanceof Date ? v : new Date(v);
   const diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 45) return 'just now';
-  if (diff < 3600) return `${Math.round(diff / 60)} min ago`;
-  if (diff < 86400) return `${Math.round(diff / 3600)} h ago`;
-  if (diff < 7 * 86400) return `${Math.round(diff / 86400)} d ago`;
+  if (diff < 45) return t('time.justNow');
+  if (diff < 3600) return t('time.minutesAgo', { n: Math.round(diff / 60) });
+  if (diff < 86400) return t('time.hoursAgo', { n: Math.round(diff / 3600) });
+  if (diff < 7 * 86400) return t('time.daysAgo', { n: Math.round(diff / 86400) });
   return fmtDate(d);
 }
 
@@ -44,7 +45,7 @@ export const fmtNum = (n: number | string | null | undefined, digits = 0) =>
 export const fmtKg = (n: number | string | null | undefined) =>
   n === null || n === undefined || n === '' ? '—' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 })} kg`;
 
-export const fmtWindow = (s?: string | null, e?: string | null) => (s && e ? `${s}–${e}` : 'Any time');
+export const fmtWindow = (s?: string | null, e?: string | null) => (s && e ? `${s}–${e}` : t('time.anyTime'));
 
 /** Today's date in Kigali (YYYY-MM-DD). */
 export function kigaliToday() {
@@ -57,6 +58,6 @@ export function addDays(date: string, n: number) {
 }
 
 /** Customers registered by staff without e-mail have an undeliverable placeholder address. */
-export const displayEmail = (email: string | null | undefined) => (!email ? null : /\.invalid$/i.test(email) ? 'No e-mail (phone customer)' : email);
+export const displayEmail = (email: string | null | undefined) => (!email ? null : /\.invalid$/i.test(email) ? t('common.noEmail') : email);
 
 export const titleCase = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
