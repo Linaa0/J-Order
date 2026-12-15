@@ -1,0 +1,122 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import 'leaflet/dist/leaflet.css';
+
+/*
+ * Design tokens. --brand and --accent are overridden at runtime from
+ * Settings → Branding so the company's real colours apply without a rebuild.
+ */
+:root {
+  --brand: #0b3b5c;
+  --brand-ink: #072a42;
+  --accent: #e8591a;
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-accent: var(--accent);
+}
+
+@theme {
+  --color-ink-50: #f6f7f9;
+  --color-ink-100: #eceef2;
+  --color-ink-200: #d9dde4;
+  --color-ink-300: #b8bfcb;
+  --color-ink-400: #8a93a3;
+  --color-ink-500: #657083;
+  --color-ink-600: #4a5466;
+  --color-ink-700: #364052;
+  --color-ink-800: #222a38;
+  --color-ink-900: #121823;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 10px 30px -8px rgb(16 24 40 / 0.25);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-ink-50 text-ink-900 antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring used across inputs and buttons */
+.focus-ring {
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-1;
+}
+
+/* Thin scrollbars inside panels */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-300) transparent;
+}
+
+/* Leaflet tweaks */
+.leaflet-container {
+  font-family: inherit;
+  background: #e8ecef;
+}
+.leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+.map-pin {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px 9999px 9999px 2px;
+  transform: rotate(-45deg);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+  border: 2px solid white;
+}
+.map-pin > span {
+  transform: rotate(45deg);
+}
+.map-depot {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--brand-ink);
+  color: white;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+}
+.map-truck {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #16a34a;
+  color: white;
+  border: 2px solid white;
+  box-shadow: 0 0 0 6px rgb(22 163 74 / 0.25);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+  .print-full {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+}

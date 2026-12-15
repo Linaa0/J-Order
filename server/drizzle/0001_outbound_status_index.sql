@@ -1,0 +1,1 @@
+CREATE INDEX "outbound_messages_status_idx" ON "outbound_messages" USING btree ("status");

@@ -1,0 +1,38 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "server"],
+      "port": 4000
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "web"],
+      "port": 5173
+    },
+    {
+      "name": "api-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "server"],
+      "env": { "PORT": "4001", "PGLITE_DIR": "data/pglite-preview", "LOG_LEVEL": "warn" },
+      "port": 4001
+    },
+    {
+      "name": "prod-build-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server/dist/index.js"],
+      "env": { "PORT": "4013", "PGLITE_DIR": "server/data/pglite-preview", "LOG_LEVEL": "warn", "NODE_ENV": "development" },
+      "port": 4013
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "web", "--", "--port", "5174", "--strictPort"],
+      "env": { "VITE_API_PROXY": "http://localhost:4001" },
+      "port": 5174
+    }
+  ]
+}

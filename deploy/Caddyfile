@@ -1,0 +1,11 @@
+# Caddy obtains and renews a free HTTPS certificate for $DOMAIN automatically.
+{$DOMAIN} {
+	encode gzip zstd
+	request_body {
+		max_size 8MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	reverse_proxy app:4000
+}

@@ -1,38 +1,11 @@
-# Dependencies
 node_modules/
-.pnp
-.pnp.js
-
-# Next.js
-.next/
-out/
-build/
 dist/
-
-# Environment variables
 .env
 .env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# Debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Editors
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# Testing
+*.log
 coverage/
-
-# Sentry
-.sentryclirc
+# Embedded development database and uploaded files
+server/data/
+server/uploads/
+.DS_Store
+backups/
