@@ -24,14 +24,15 @@ import { MapView, ROUTE_COLORS, type MapMarker } from '../../components/MapView'
 import { AssignDriverModal, PlanTripModal, useAckMutation } from '../../components/dispatch';
 import { DeliveryStatusBadge, OrderStatusBadge } from '../../components/status';
 import { Alert, Badge, Button, Checkbox, EmptyState, ErrorState, LoadingBlock, ProgressBar, Tabs, cx, useToast } from '../../components/ui';
+import { t } from '../../i18n';
 
 type Tab = 'suggested' | 'unassigned' | 'awaiting' | 'trips';
 
 const SINGLE_REASON: Record<string, string> = {
-  NO_NEARBY_ORDERS: 'No compatible order nearby',
-  NO_COORDINATES: 'Missing map location',
-  EXCEEDS_TRUCK_CAPACITY: 'Heavier than any available truck',
-  SCHEDULE_CONFLICT: 'Nearby orders have conflicting date/time',
+  get NO_NEARBY_ORDERS() { return t('dsp.noCompatibleOrderNearby'); },
+  get NO_COORDINATES() { return t('dsp.missingMapLocation'); },
+  get EXCEEDS_TRUCK_CAPACITY() { return t('dsp.heavierThanAnyAvailable'); },
+  get SCHEDULE_CONFLICT() { return t('dsp.nearbyOrdersHaveConflicting'); },
 };
 
 function Kpi({ label, value, tone = 'default', icon: Icon, onClick, active }: { label: string; value: number; tone?: 'default' | 'warning' | 'danger' | 'success'; icon: typeof Truck; onClick?: () => void; active?: boolean }) {
@@ -61,13 +62,13 @@ export default function Dispatch() {
   const refresh = () => qc.invalidateQueries({ predicate: (x) => ['dispatch-board', 'groups', 'deliveries', 'admin-orders'].includes(String(x.queryKey[0])) });
 
   const createGroup = useAckMutation((body: Record<string, unknown>) => api.post('/admin/dispatch/groups', body), () => {
-    toast.success('Delivery group confirmed');
+    toast.success(t('dsp.deliveryGroupConfirmed'));
     setSelected(new Set());
     setFocus(null);
     refresh();
   });
   const addToGroup = useAckMutation((b: Record<string, unknown>) => api.post(`/admin/dispatch/groups/${b.groupId}/orders`, { orderIds: b.orderIds, acknowledgeWarnings: b.acknowledgeWarnings }), () => {
-    toast.success('Order added to group');
+    toast.success(t('dsp.orderAddedToGroup'));
     refresh();
   });
 
@@ -144,21 +145,21 @@ export default function Dispatch() {
       {/* KPI strip */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ink-200 bg-white px-4 py-3">
         <div className="mr-2">
-          <h1 className="text-lg font-semibold tracking-tight">Dispatch board</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t('admin.nav.dispatchBoard')}</h1>
           <p className="text-xs text-ink-500">Proximity {d.settings.dispatch.proximityKm} km · max {d.settings.dispatch.maxStopsPerGroup} stops · loading limit {d.settings.dispatch.loadingLimitPercent}%</p>
         </div>
         <div className="scroll-thin flex flex-1 gap-2 overflow-x-auto pb-0.5">
-          <Kpi label="Awaiting grouping" value={allUnassigned.length} icon={PackageOpen} tone="warning" onClick={() => setTab('unassigned')} active={tab === 'unassigned'} />
-          <Kpi label="Suggested groups" value={s.groups.length} icon={Waypoints} onClick={() => setTab('suggested')} active={tab === 'suggested'} />
-          <Kpi label="Single orders" value={s.singles.length} icon={MapPinned} onClick={() => setTab('unassigned')} />
-          <Kpi label="Awaiting truck" value={d.awaitingTruck.length} icon={Layers} tone="warning" onClick={() => setTab('awaiting')} active={tab === 'awaiting'} />
-          <Kpi label="Awaiting driver" value={d.awaitingDriver.length} icon={UserRound} tone="warning" onClick={() => setTab('trips')} />
-          <Kpi label="Delivering now" value={d.inProgress.length} icon={Truck} tone="success" onClick={() => setTab('trips')} active={tab === 'trips'} />
-          <Kpi label="Delayed" value={d.delayed.length} icon={Clock} tone="danger" onClick={() => setTab('trips')} />
-          <Kpi label="Trucks available" value={availableTrucks} icon={Truck} />
+          <Kpi label={t('dsp.awaitingGrouping')} value={allUnassigned.length} icon={PackageOpen} tone="warning" onClick={() => setTab('unassigned')} active={tab === 'unassigned'} />
+          <Kpi label={t('dsp.suggestedGroups')} value={s.groups.length} icon={Waypoints} onClick={() => setTab('suggested')} active={tab === 'suggested'} />
+          <Kpi label={t('dsp.singleOrders')} value={s.singles.length} icon={MapPinned} onClick={() => setTab('unassigned')} />
+          <Kpi label={t('grp.awaitingTruck')} value={d.awaitingTruck.length} icon={Layers} tone="warning" onClick={() => setTab('awaiting')} active={tab === 'awaiting'} />
+          <Kpi label={t('enum.deliveryStatus.AWAITING_DRIVER')} value={d.awaitingDriver.length} icon={UserRound} tone="warning" onClick={() => setTab('trips')} />
+          <Kpi label={t('dsp.deliveringNow')} value={d.inProgress.length} icon={Truck} tone="success" onClick={() => setTab('trips')} active={tab === 'trips'} />
+          <Kpi label={t('dsp.delayed')} value={d.delayed.length} icon={Clock} tone="danger" onClick={() => setTab('trips')} />
+          <Kpi label={t('ov.trucksAvailable')} value={availableTrucks} icon={Truck} />
         </div>
         <Button variant="ghost" size="sm" icon={RefreshCw} onClick={() => q.refetch()} loading={q.isFetching}>
-          Refresh
+          {t('dsp.refresh')}
         </Button>
       </div>
 
@@ -170,17 +171,17 @@ export default function Dispatch() {
             value={tab}
             onChange={(v) => { setTab(v); setFocus(null); }}
             tabs={[
-              { value: 'suggested', label: 'Suggested', count: s.groups.length },
-              { value: 'unassigned', label: 'Unassigned', count: allUnassigned.length },
-              { value: 'awaiting', label: 'Need truck', count: d.awaitingTruck.length },
-              { value: 'trips', label: 'Trips', count: d.awaitingDriver.length + d.scheduled.length + d.inProgress.length },
+              { value: 'suggested', label: t('dsp.suggested'), count: s.groups.length },
+              { value: 'unassigned', label: t('del.unassigned'), count: allUnassigned.length },
+              { value: 'awaiting', label: t('dsp.needTruck'), count: d.awaitingTruck.length },
+              { value: 'trips', label: t('deld.trips'), count: d.awaitingDriver.length + d.scheduled.length + d.inProgress.length },
             ]}
           />
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
             {tab === 'suggested' && (
               <div className="space-y-2.5 p-3">
                 {!s.groups.length ? (
-                  <EmptyState icon={Waypoints} title="No grouping opportunities right now" description="Suggestions appear when two or more approved orders are close together, share a delivery date and time window, and fit one truck." />
+                  <EmptyState icon={Waypoints} title={t('dsp.noGroupingOpportunitiesRight')} description={t('dsp.suggestionsAppearWhenTwo')} />
                 ) : (
                   s.groups.map((g: any, gi: number) => {
                     const isFocus = focus === `s:${g.key}`;
@@ -193,15 +194,15 @@ export default function Dispatch() {
                             <span className="ml-auto text-xs text-ink-500">within {g.maxSpreadKm} km</span>
                           </div>
                           <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                            <div><p className="text-ink-500">Weight</p><p className="tabular font-medium">{fmtKg(g.totalWeightKg)}</p></div>
-                            <div><p className="text-ink-500">Cylinders</p><p className="tabular font-medium">{g.totalQuantity}</p></div>
-                            <div><p className="text-ink-500">Value</p><p className="tabular font-medium">{formatMoney(g.totalValue)}</p></div>
+                            <div><p className="text-ink-500">{t('orders.weight')}</p><p className="tabular font-medium">{fmtKg(g.totalWeightKg)}</p></div>
+                            <div><p className="text-ink-500">{t('grp.cylinders')}</p><p className="tabular font-medium">{g.totalQuantity}</p></div>
+                            <div><p className="text-ink-500">{t('grp.value')}</p><p className="tabular font-medium">{formatMoney(g.totalValue)}</p></div>
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                             {g.preferredDate && <Badge tone="gray" dot={false}>{fmtDate(g.preferredDate)}</Badge>}
                             <Badge tone="gray" dot={false}>{fmtWindow(g.window.start, g.window.end)}</Badge>
-                            {g.recommendedTruck ? <Badge tone="green">{g.recommendedTruck.code} · {(g.recommendedTruck.capacityKg / 1000).toLocaleString()} t · {g.recommendedTruck.utilizationPercent}% load</Badge> : <Badge tone="red">No truck free</Badge>}
-                            {!g.allReady && <Badge tone="amber">Some orders still in preparation</Badge>}
+                            {g.recommendedTruck ? <Badge tone="green">{g.recommendedTruck.code} · {(g.recommendedTruck.capacityKg / 1000).toLocaleString()} t · {g.recommendedTruck.utilizationPercent}% load</Badge> : <Badge tone="red">{t('dsp.noTruckFree')}</Badge>}
+                            {!g.allReady && <Badge tone="amber">{t('dsp.someOrdersStillIn')}</Badge>}
                           </div>
                         </button>
                         {isFocus && (
@@ -224,10 +225,10 @@ export default function Dispatch() {
                             </ol>
                             {can('dispatch.manage_groups') && (
                               <Button className="mt-3 w-full" icon={CheckCircle2} loading={createGroup.isPending} onClick={() => createGroup.mutate({ orderIds: g.orderIds, source: 'SUGGESTED' })}>
-                                Confirm this group
+                                {t('dsp.confirmThisGroup')}
                               </Button>
                             )}
-                            <p className="mt-2 text-center text-[11px] text-ink-500">Confirming creates a delivery group; each customer keeps their own order.</p>
+                            <p className="mt-2 text-center text-[11px] text-ink-500">{t('dsp.confirmingCreatesADelivery')}</p>
                           </div>
                         )}
                       </article>
@@ -236,7 +237,7 @@ export default function Dispatch() {
                 )}
                 {s.additions.length > 0 && (
                   <div className="rounded-xl border border-dashed border-violet-300 bg-violet-50/50 p-3">
-                    <p className="text-xs font-semibold text-violet-900">Can join an existing group</p>
+                    <p className="text-xs font-semibold text-violet-900">{t('dsp.canJoinAnExisting')}</p>
                     <ul className="mt-2 space-y-1.5">
                       {s.additions.map((a: any) => (
                         <li key={a.orderId} className="flex items-center justify-between gap-2 text-sm">
@@ -244,7 +245,7 @@ export default function Dispatch() {
                             {a.orderNumber} → <span className="font-medium">{a.groupReference}</span>
                             <span className="block text-xs text-ink-500">{a.distanceToCentroidKm} km from group · new load {fmtKg(a.newTotalWeightKg)}</span>
                           </span>
-                          {can('dispatch.manage_groups') && <Button size="xs" variant="secondary" onClick={() => addToGroup.mutate({ groupId: a.groupId, orderIds: [a.orderId] })}>Add</Button>}
+                          {can('dispatch.manage_groups') && <Button size="xs" variant="secondary" onClick={() => addToGroup.mutate({ groupId: a.groupId, orderIds: [a.orderId] })}>{t('shop.add')}</Button>}
                         </li>
                       ))}
                     </ul>
@@ -260,14 +261,14 @@ export default function Dispatch() {
                     <span className="font-medium">{selected.size} selected · {fmtKg(selectedWeight)}</span>
                     {can('dispatch.manage_groups') && (
                       <Button size="xs" className="ml-auto" icon={Plus} disabled={selected.size < 2} loading={createGroup.isPending} onClick={() => createGroup.mutate({ orderIds: [...selected], source: 'MANUAL' })}>
-                        Create group
+                        {t('dsp.createGroup')}
                       </Button>
                     )}
-                    <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+                    <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>{t('ao.clear')}</Button>
                   </div>
                 )}
                 {!allUnassigned.length ? (
-                  <EmptyState icon={CheckCircle2} title="Nothing waiting" description="All approved orders are grouped or on a trip." />
+                  <EmptyState icon={CheckCircle2} title={t('dsp.nothingWaiting')} description={t('dsp.allApprovedOrdersAre')} />
                 ) : (
                   <ul className="divide-y divide-ink-100">
                     {allUnassigned.map((o: any) => {
@@ -287,11 +288,11 @@ export default function Dispatch() {
                             </div>
                             <p className="text-xs text-ink-500">{o.orderNumber} · {o.district ?? o.addressLine} · {fmtKg(o.weightKg)} · {o.preferredDate ? fmtDate(o.preferredDate) : 'any day'} {fmtWindow(o.windowStart, o.windowEnd)}</p>
                             {single && <p className="mt-0.5 text-[11px] text-ink-500">Single: {SINGLE_REASON[single.reason]}{single.nearestDistanceKm != null && ` · nearest order ${single.nearestDistanceKm} km`}</p>}
-                            {!single && <p className="mt-0.5 text-[11px] text-violet-700">Part of a suggested group</p>}
+                            {!single && <p className="mt-0.5 text-[11px] text-violet-700">{t('dsp.partOfASuggested')}</p>}
                           </div>
                           {can('dispatch.assign') && single && (
-                            <Button size="xs" variant="secondary" disabled={!ready} title={ready ? 'Plan as a single delivery' : 'Order is not ready for dispatch yet'} onClick={() => setPlan({ orderId: o.id, label: o.orderNumber, weightKg: o.weightKg, stops: 1, plannedDate: o.preferredDate, allReady: ready })}>
-                              Plan single
+                            <Button size="xs" variant="secondary" disabled={!ready} title={ready ? t('dsp.planAsASingle') : t('dsp.orderIsNotReady')} onClick={() => setPlan({ orderId: o.id, label: o.orderNumber, weightKg: o.weightKg, stops: 1, plannedDate: o.preferredDate, allReady: ready })}>
+                              {t('dsp.planSingle')}
                             </Button>
                           )}
                         </li>
@@ -305,7 +306,7 @@ export default function Dispatch() {
             {tab === 'awaiting' && (
               <div className="space-y-2.5 p-3">
                 {!d.awaitingTruck.length ? (
-                  <EmptyState icon={Layers} title="No groups awaiting a truck" />
+                  <EmptyState icon={Layers} title={t('dsp.noGroupsAwaitingA')} />
                 ) : (
                   d.awaitingTruck.map((g: any, gi: number) => (
                     <article key={g.id} className={cx('rounded-xl border p-3', focus === `g:${g.id}` ? 'border-brand ring-1 ring-brand' : 'border-ink-200')} onMouseEnter={() => setFocus(`g:${g.id}`)}>
@@ -318,12 +319,12 @@ export default function Dispatch() {
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Badge tone="gray" dot={false}>{g.orders.length} stops</Badge>
                         <Badge tone="gray" dot={false}>{fmtKg(g.totalWeightKg)}</Badge>
-                        {g.recommendedTruck ? <Badge tone="green">Suggest {g.recommendedTruck.code} ({(g.recommendedTruck.capacityKg / 1000).toLocaleString()} t)</Badge> : <Badge tone="red">No truck free</Badge>}
-                        {!g.allReady && <Badge tone="amber">Not all ready</Badge>}
+                        {g.recommendedTruck ? <Badge tone="green">Suggest {g.recommendedTruck.code} ({(g.recommendedTruck.capacityKg / 1000).toLocaleString()} t)</Badge> : <Badge tone="red">{t('dsp.noTruckFree')}</Badge>}
+                        {!g.allReady && <Badge tone="amber">{t('dsp.notAllReady')}</Badge>}
                       </div>
                       {can('dispatch.assign') && (
                         <Button size="sm" className="mt-3 w-full" icon={Truck} onClick={() => setPlan({ groupId: g.id, label: g.reference, weightKg: g.totalWeightKg, stops: g.orders.length, plannedDate: g.plannedDate, allReady: g.allReady })}>
-                          Assign truck & driver
+                          {t('grp.assignTruckDriver')}
                         </Button>
                       )}
                     </article>
@@ -339,7 +340,7 @@ export default function Dispatch() {
                     {d.delayed.map((t: any) => `${t.reference}: ${t.delayedReason}`).join(' · ')}
                   </Alert>
                 )}
-                {[...d.inProgress, ...d.scheduled, ...d.awaitingDriver].length === 0 && <EmptyState icon={RouteIcon} title="No open trips" />}
+                {[...d.inProgress, ...d.scheduled, ...d.awaitingDriver].length === 0 && <EmptyState icon={RouteIcon} title={t('dsp.noOpenTrips')} />}
                 {[...d.inProgress, ...d.scheduled, ...d.awaitingDriver].map((t: any) => (
                   <article key={t.id} className={cx('rounded-xl border p-3', focus === `d:${t.id}` ? 'border-brand ring-1 ring-brand' : 'border-ink-200')} onMouseEnter={() => setFocus(`d:${t.id}`)}>
                     <div className="flex items-center gap-2">
@@ -348,7 +349,7 @@ export default function Dispatch() {
                       <span className="ml-auto"><DeliveryStatusBadge status={t.status} /></span>
                     </div>
                     <p className="mt-1 text-xs text-ink-600">
-                      <Truck className="mr-1 inline size-3.5" />{t.truck.code} · {t.truck.registrationNumber} · {t.utilizationPercent}% load · <UserRound className="mr-0.5 ml-1 inline size-3.5" />{t.driver?.name ?? <span className="text-amber-700">no driver</span>}
+                      <Truck className="mr-1 inline size-3.5" />{t.truck.code} · {t.truck.registrationNumber} · {t.utilizationPercent}% load · <UserRound className="mr-0.5 ml-1 inline size-3.5" />{t.driver?.name ?? <span className="text-amber-700">{t('grp.noDriver')}</span>}
                     </p>
                     <div className="mt-2 flex items-center gap-2">
                       <ProgressBar value={t.stops.length ? (t.completedStops / t.stops.length) * 100 : 0} tone="green" />
@@ -356,16 +357,16 @@ export default function Dispatch() {
                     </div>
                     {t.delayedReason && <p className="mt-1.5 flex items-center gap-1 text-xs text-red-700"><AlertTriangle className="size-3.5" />{t.delayedReason}</p>}
                     {t.status === 'IN_PROGRESS' && (
-                      <p className="mt-1 text-[11px] text-ink-500">{t.lastLocation ? `Driver location shared ${fmtRelative(t.lastLocation.receivedAt)}` : 'No live location shared by the driver'}</p>
+                      <p className="mt-1 text-[11px] text-ink-500">{t.lastLocation ? `Driver location shared ${fmtRelative(t.lastLocation.receivedAt)}` : t('dsp.noLiveLocationShared')}</p>
                     )}
                     <div className="mt-2 flex gap-2">
                       {can('dispatch.assign') && ['AWAITING_DRIVER', 'SCHEDULED'].includes(t.status) && (
                         <Button size="xs" variant={t.driver ? 'secondary' : 'primary'} onClick={() => setAssign(t)}>
-                          {t.driver ? 'Reassign driver' : 'Assign driver'}
+                          {t.driver ? t('deld.reassignDriver') : t('deld.assignDriver')}
                         </Button>
                       )}
                       <Button size="xs" variant="ghost" onClick={() => nav(`/admin/deliveries/${t.id}`)}>
-                        Details <ChevronRight className="size-3" />
+                        {t('custd.details')} <ChevronRight className="size-3" />
                       </Button>
                     </div>
                   </article>
@@ -381,18 +382,18 @@ export default function Dispatch() {
           {focusedSuggestion && (
             <div className="pointer-events-none absolute top-3 left-3 z-[500] rounded-lg bg-white/95 px-3 py-2 text-xs shadow-card">
               <p className="font-semibold">Suggested route · {focusedSuggestion.orderIds.length} stops</p>
-              <p className="text-ink-500">Numbers show the proposed delivery sequence from the depot.</p>
+              <p className="text-ink-500">{t('dsp.numbersShowTheProposed')}</p>
             </div>
           )}
           <div className="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-lg bg-white/95 px-3 py-2 text-[11px] text-ink-600 shadow-card">
-            Dashed lines = straight-line estimates. Truck icons appear only when a driver's phone is sharing its real location.
+            {t('dsp.dashedLinesStraightLine')}
           </div>
         </section>
 
         {/* Fleet panel */}
         <aside className="scroll-thin hidden w-[280px] shrink-0 overflow-y-auto border-l border-ink-200 bg-white xl:block">
           <div className="border-b border-ink-100 px-4 py-3">
-            <h2 className="text-sm font-semibold">Fleet</h2>
+            <h2 className="text-sm font-semibold">{t('admin.nav.fleet')}</h2>
             <p className="text-xs text-ink-500">{availableTrucks} of {d.fleet.trucks.length} trucks available</p>
           </div>
           <ul className="divide-y divide-ink-100">
@@ -410,7 +411,7 @@ export default function Dispatch() {
             ))}
           </ul>
           <div className="border-y border-ink-100 px-4 py-3">
-            <h2 className="text-sm font-semibold">Drivers</h2>
+            <h2 className="text-sm font-semibold">{t('admin.nav.drivers')}</h2>
           </div>
           <ul className="divide-y divide-ink-100">
             {d.fleet.drivers.map((dr: any) => (
@@ -423,7 +424,7 @@ export default function Dispatch() {
           {d.issues.length > 0 && (
             <>
               <div className="border-y border-ink-100 px-4 py-3">
-                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-red-700"><AlertTriangle className="size-4" /> Open issues</h2>
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-red-700"><AlertTriangle className="size-4" /> {t('dsp.openIssues')}</h2>
               </div>
               <ul className="divide-y divide-ink-100">
                 {d.issues.map((i: any) => (

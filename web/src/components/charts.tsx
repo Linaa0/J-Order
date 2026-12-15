@@ -1,4 +1,5 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { t } from '../i18n';
 
 /** Shared chart styling — one restrained palette across the product. */
 export const CHART = {
@@ -103,7 +104,7 @@ export function DonutChart({ data, height = 200, colors = CHART.series }: { data
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
         <div className="text-center">
           <p className="tabular text-xl font-semibold">{total.toLocaleString()}</p>
-          <p className="text-[11px] text-ink-500">total</p>
+          <p className="text-[11px] text-ink-500">{t('chart.total')}</p>
         </div>
       </div>
       <ul className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">

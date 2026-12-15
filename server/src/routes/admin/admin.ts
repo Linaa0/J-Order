@@ -379,7 +379,7 @@ adminRouter.get('/setup-status', requirePermission('settings.manage'), async (_r
     { key: 'drivers', label: 'Driver accounts created', done: driversN > 0, href: '/admin/drivers' },
     { key: 'payments', label: 'Payment instructions (merchant code / bank account)', done: methodsNoInfo === 0, href: '/admin/settings', hint: 'Settings → Payment methods.' },
     { key: 'staff', label: 'Staff accounts for the team', done: staff > 0, href: '/admin/users' },
-    { key: 'email', label: 'E-mail sending (password resets, notifications)', done: emailConfigured(), hint: 'Set EMAIL_PROVIDER=smtp, SMTP_URL and EMAIL_FROM on the server.' },
+    { key: 'email', label: 'E-mail sending (password resets, notifications)', done: emailConfigured(), hint: 'Add SMTP_URL and EMAIL_FROM to the hosting environment variables (optional when customers use phone numbers).' },
   ];
   res.json({ items, ready: items.every((i) => i.done), sampleDataPresent: sample > 0, production: config.NODE_ENV === 'production' });
 });

@@ -4,6 +4,8 @@ import { AlertTriangle, CheckCircle2, Truck, UserRound } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { fmtDate, fmtKg, kigaliToday } from '../lib/format';
 import { Alert, Badge, Button, Field, Input, Modal, ProgressBar, Select, cx, useToast } from './ui';
+import { t } from '../i18n';
+const tr = t;
 
 /**
  * Runs a mutation that the server may answer with 409 *_WARNINGS. The user is
@@ -28,15 +30,15 @@ export function useAckMutation<T extends Record<string, unknown>>(fn: (body: T) 
     <Modal
       open={!!warnings}
       onClose={() => setWarnings(null)}
-      title="Please review before continuing"
+      title={t('dspc.pleaseReviewBeforeContinuing')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={() => setWarnings(null)}>
-            Go back
+            {t('dspc.goBack')}
           </Button>
           <Button variant="accent" loading={m.isPending} onClick={() => warnings && m.mutate({ ...warnings.body, acknowledgeWarnings: true })}>
-            Proceed anyway
+            {t('dspc.proceedAnyway')}
           </Button>
         </>
       }
@@ -48,7 +50,7 @@ export function useAckMutation<T extends Record<string, unknown>>(fn: (body: T) 
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-ink-500">Your decision is recorded in the audit log.</p>
+      <p className="mt-3 text-xs text-ink-500">{t('dspc.yourDecisionIsRecorded')}</p>
     </Modal>
   );
   return { mutate: (b: T) => m.mutate(b), isPending: m.isPending, dialog };
@@ -106,7 +108,7 @@ export function PlanTripModal({
   const plan = useAckMutation(
     (body: Record<string, unknown>) => api.post('/admin/dispatch/deliveries', body),
     () => {
-      toast.success('Trip planned — customers have been notified');
+      toast.success(t('dspc.tripPlannedCustomersHave'));
       qc.invalidateQueries({ predicate: (q) => ['dispatch-board', 'groups', 'deliveries', 'admin-orders'].includes(String(q.queryKey[0])) });
       onClose();
     },
@@ -126,7 +128,7 @@ export function PlanTripModal({
         footer={
           <>
             <Button variant="secondary" onClick={onClose}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="accent"
@@ -135,19 +137,19 @@ export function PlanTripModal({
               disabled={!truckId || !selected?.available || !selected?.fits || target.allReady === false}
               onClick={() => plan.mutate({ groupId: target.groupId ?? null, orderId: target.orderId ?? null, truckId, driverId: driverId ? Number(driverId) : null, plannedDate: date, departureTime: departure || null })}
             >
-              {driverId ? 'Schedule trip' : 'Assign truck (driver later)'}
+              {driverId ? t('dspc.scheduleTrip') : t('dspc.assignTruckDriverLater')}
             </Button>
           </>
         }
       >
         {target.allReady === false && (
-          <Alert tone="warning" className="mb-4" title="Some orders are not ready for dispatch">
-            Every order must be marked “Ready for dispatch” (approved, prepared and, unless paying on delivery, paid) before a truck can be assigned.
+          <Alert tone="warning" className="mb-4" title={t('dspc.someOrdersAreNot')}>
+            {t('dspc.everyOrderMustBe')}
           </Alert>
         )}
         <p className="mb-2 text-xs font-semibold tracking-wide text-ink-500 uppercase">1 · Truck</p>
         <div className="space-y-2">
-          {opts.isLoading && <p className="text-sm text-ink-500">Evaluating fleet…</p>}
+          {opts.isLoading && <p className="text-sm text-ink-500">{t('dspc.evaluatingFleet')}</p>}
           {opts.data?.trucks.map((t) => {
             const usable = t.available && t.fits;
             const rec = t.id === opts.data!.recommendedTruckId;
@@ -169,14 +171,14 @@ export function PlanTripModal({
                   <span className="font-medium">{t.code}</span>
                   <span className="text-sm text-ink-500">{t.registrationNumber}</span>
                   <Badge tone="gray" dot={false}>{(t.capacityKg / 1000).toLocaleString()} t</Badge>
-                  {rec && <Badge tone="green">Recommended · smallest that fits</Badge>}
-                  {!t.available && <Badge tone="red">Unavailable</Badge>}
-                  {t.available && !t.fits && <Badge tone="red">Over capacity</Badge>}
+                  {rec && <Badge tone="green">{tr('dspc.recommendedSmallestThatFits')}</Badge>}
+                  {!t.available && <Badge tone="red">{tr('dspc.unavailable')}</Badge>}
+                  {t.available && !t.fits && <Badge tone="red">{tr('dspc.overCapacity')}</Badge>}
                 </div>
                 <div className="mt-2 flex items-center gap-3">
                   <ProgressBar value={t.utilizationPercent} tone={!t.fits ? 'red' : t.utilizationPercent > 90 ? 'amber' : 'green'} />
                   <span className="tabular w-40 shrink-0 text-right text-xs text-ink-600">
-                    {t.fits ? `${t.utilizationPercent}% · ${fmtKg(t.remainingKg)} spare` : `${fmtKg(Math.abs(t.remainingKg))} over`}
+                    {t.fits ? tr('dspc.spare', { pct: t.utilizationPercent, kg: fmtKg(t.remainingKg) }) : tr('dspc.over', { kg: fmtKg(Math.abs(t.remainingKg)) })}
                   </span>
                 </div>
                 {[...t.reasons, ...t.warnings].length > 0 && (
@@ -193,17 +195,17 @@ export function PlanTripModal({
             );
           })}
           {opts.data && !opts.data.recommendedTruckId && (
-            <Alert tone="error" title="No available truck can carry this load">
-              Split the group, wait for a truck to return, or bring a truck out of maintenance.
+            <Alert tone="error" title={t('dspc.noAvailableTruckCan')}>
+              {t('dspc.splitTheGroupWait')}
             </Alert>
           )}
         </div>
 
         <p className="mt-5 mb-2 text-xs font-semibold tracking-wide text-ink-500 uppercase">2 · Driver & schedule</p>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Driver" hint={eligibleDrivers.length ? 'Only available drivers with a valid licence are listed' : 'No driver is currently available — you can assign one later'} className="sm:col-span-3">
+          <Field label={t('enum.role.DRIVER')} hint={eligibleDrivers.length ? t('dspc.onlyAvailableDriversWith') : t('dspc.noDriverIsCurrently')} className="sm:col-span-3">
             <Select value={driverId} onChange={(e) => setDriverId(e.target.value)}>
-              <option value="">Assign later</option>
+              <option value="">{t('dspc.assignLater')}</option>
               {eligibleDrivers.map((d: any) => (
                 <option key={d.id} value={d.id}>
                   {d.name} · {d.phone}
@@ -211,10 +213,10 @@ export function PlanTripModal({
               ))}
             </Select>
           </Field>
-          <Field label="Delivery date">
+          <Field label={t('no.deliveryDate')}>
             <Input type="date" min={kigaliToday()} value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <Field label="Departure time" hint="Used for arrival estimates">
+          <Field label={t('dspc.departureTime')} hint={t('set.usedForArrivalEstimates')}>
             <Input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} />
           </Field>
           <div className="flex items-end pb-1 text-xs text-ink-500">{date !== kigaliToday() && `Planned for ${fmtDate(date)}`}</div>
@@ -233,7 +235,7 @@ export function AssignDriverModal({ open, onClose, delivery }: { open: boolean; 
   const m = useMutation({
     mutationFn: () => api.post(`/admin/dispatch/deliveries/${delivery!.id}/driver`, { driverId: Number(driverId) }),
     onSuccess: () => {
-      toast.success('Driver assigned and notified');
+      toast.success(t('dspc.driverAssignedAndNotified'));
       qc.invalidateQueries({ predicate: (q) => ['dispatch-board', 'deliveries', 'delivery'].includes(String(q.queryKey[0])) });
       onClose();
     },
@@ -245,7 +247,7 @@ export function AssignDriverModal({ open, onClose, delivery }: { open: boolean; 
   if (!delivery) return null;
   const list = drivers.data?.drivers ?? [];
   return (
-    <Modal open={open} onClose={onClose} title={`${delivery.driver ? 'Reassign' : 'Assign'} driver · ${delivery.reference}`} size="sm" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!driverId} loading={m.isPending} onClick={() => m.mutate()}>Assign</Button></>}>
+    <Modal open={open} onClose={onClose} title={`${delivery.driver ? t('dspc.reassign') : t('dspc.assign')} driver · ${delivery.reference}`} size="sm" footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button><Button disabled={!driverId} loading={m.isPending} onClick={() => m.mutate()}>{t('dspc.assign')}</Button></>}>
       <div className="space-y-1.5">
         {list.map((d: any) => (
           <button

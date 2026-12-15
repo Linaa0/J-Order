@@ -10,9 +10,10 @@ import { MapView, ROUTE_COLORS } from '../../components/MapView';
 import { PlanTripModal, useAckMutation } from '../../components/dispatch';
 import { DeliveryStatusBadge, GroupStatusBadge, OrderStatusBadge } from '../../components/status';
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, ErrorState, IconButton, LoadingBlock, PageHeader, Segmented, Tabs, cx, useToast } from '../../components/ui';
+import { t } from '../../i18n';
 
 type Tab = 'CONFIRMED' | 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-const TAB_LABEL: Record<Tab, string> = { CONFIRMED: 'Awaiting truck', PLANNED: 'Planned', IN_PROGRESS: 'Delivering', COMPLETED: 'Completed', CANCELLED: 'Dissolved' };
+const TAB_LABEL: Record<Tab, string> = { CONFIRMED: t('grp.awaitingTruck'), PLANNED: t('enum.groupStatus.PLANNED'), IN_PROGRESS: t('grp.delivering'), COMPLETED: t('enum.groupStatus.COMPLETED'), CANCELLED: t('enum.groupStatus.CANCELLED') };
 
 function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -25,14 +26,14 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
   const q = useQuery({ queryKey: ['group', groupId], queryFn: () => api.get(`/admin/dispatch/groups/${groupId}`) });
   const refresh = () => qc.invalidateQueries({ predicate: (x) => ['group', 'groups', 'dispatch-board', 'admin-orders'].includes(String(x.queryKey[0])) });
   const split = useAckMutation((b: Record<string, unknown>) => api.post(`/admin/dispatch/groups/${groupId}/split`, b), () => {
-    toast.success('Group split');
+    toast.success(t('grp.groupSplit'));
     setPick(new Set());
     refresh();
   });
   const removeM = useMutation({
     mutationFn: ({ orderId, reason }: { orderId: number; reason: string }) => api.del(`/admin/dispatch/groups/${groupId}/orders/${orderId}?reason=${encodeURIComponent(reason)}`),
     onSuccess: (r: any) => {
-      toast.success(r.dissolved ? 'Order removed — group dissolved (fewer than two orders)' : 'Order removed from group');
+      toast.success(r.dissolved ? t('grp.orderRemovedGroupDissolved') : t('grp.orderRemovedFromGroup'));
       setRemove(null);
       refresh();
       if (r.dissolved) onClose();
@@ -42,7 +43,7 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
   const dissolveM = useMutation({
     mutationFn: (reason: string) => api.post(`/admin/dispatch/groups/${groupId}/dissolve`, { reason }),
     onSuccess: () => {
-      toast.success('Group dissolved — orders are single again');
+      toast.success(t('grp.groupDissolvedOrdersAre'));
       setDissolve(false);
       refresh();
       onClose();
@@ -58,14 +59,14 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
     <Card className="overflow-hidden">
       <CardHeader
         title={<span className="flex items-center gap-2">{g.reference} <GroupStatusBadge status={g.status} /></span>}
-        subtitle={`${g.source === 'SUGGESTED' ? 'From suggestion' : g.source.toLowerCase()} · created ${fmtDateTime(g.createdAt)}${g.plannedDate ? ` · for ${fmtDate(g.plannedDate)}` : ''}`}
-        actions={<IconButton icon={X} label="Close" onClick={onClose} />}
+        subtitle={`${g.source === 'SUGGESTED' ? t('grp.fromSuggestion') : g.source.toLowerCase()} · created ${fmtDateTime(g.createdAt)}${g.plannedDate ? ` · for ${fmtDate(g.plannedDate)}` : ''}`}
+        actions={<IconButton icon={X} label={t('common.close')} onClick={onClose} />}
       />
       <div className="grid grid-cols-4 gap-2 border-b border-ink-100 p-4 text-sm">
-        <div><p className="text-xs text-ink-500">Customers</p><p className="font-semibold">{new Set(g.orders.map((o: any) => o.customerId)).size}</p></div>
-        <div><p className="text-xs text-ink-500">Cylinders</p><p className="tabular font-semibold">{g.totalQuantity}</p></div>
-        <div><p className="text-xs text-ink-500">Weight</p><p className="tabular font-semibold">{fmtKg(g.totalWeightKg)}</p></div>
-        <div><p className="text-xs text-ink-500">Value</p><p className="tabular font-semibold">{formatMoney(g.totalValue)}</p></div>
+        <div><p className="text-xs text-ink-500">{t('admin.nav.customers')}</p><p className="font-semibold">{new Set(g.orders.map((o: any) => o.customerId)).size}</p></div>
+        <div><p className="text-xs text-ink-500">{t('grp.cylinders')}</p><p className="tabular font-semibold">{g.totalQuantity}</p></div>
+        <div><p className="text-xs text-ink-500">{t('orders.weight')}</p><p className="tabular font-semibold">{fmtKg(g.totalWeightKg)}</p></div>
+        <div><p className="text-xs text-ink-500">{t('grp.value')}</p><p className="tabular font-semibold">{formatMoney(g.totalValue)}</p></div>
       </div>
       {(comp.errors.length > 0 || comp.warnings.length > 0) && (
         <div className="space-y-2 border-b border-ink-100 p-3">
@@ -77,7 +78,7 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
       <ul className="divide-y divide-ink-100">
         {g.orders.map((o: any, i: number) => (
           <li key={o.id} className="flex items-start gap-2.5 px-4 py-2.5">
-            {editable && <div className="pt-0.5"><Checkbox label={<span className="sr-only">Select for split</span>} checked={pick.has(o.id)} onChange={(v) => setPick((p) => { const n = new Set(p); if (v) n.add(o.id); else n.delete(o.id); return n; })} /></div>}
+            {editable && <div className="pt-0.5"><Checkbox label={<span className="sr-only">{t('grp.selectForSplit')}</span>} checked={pick.has(o.id)} onChange={(v) => setPick((p) => { const n = new Set(p); if (v) n.add(o.id); else n.delete(o.id); return n; })} /></div>}
             <span className="tabular mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-ink-800 text-[10px] font-semibold text-white">{i + 1}</span>
             <div className="min-w-0 flex-1 text-sm">
               <Link to={`/admin/orders/${o.id}`} className="font-medium hover:text-brand">{o.customerName}</Link>
@@ -85,40 +86,40 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
               <p className="text-xs text-ink-400">{o.addressLine}</p>
             </div>
             <OrderStatusBadge status={o.status} />
-            {editable && <IconButton icon={Trash2} label="Remove from group" className="hover:text-red-600" onClick={() => setRemove(o)} />}
+            {editable && <IconButton icon={Trash2} label={t('grp.removeFromGroup')} className="hover:text-red-600" onClick={() => setRemove(o)} />}
           </li>
         ))}
       </ul>
       {g.delivery && (
         <div className="border-t border-ink-100 px-4 py-3 text-sm">
-          Trip <Link to={`/admin/deliveries/${g.delivery.id}`} className="font-medium text-brand hover:underline">{g.delivery.reference}</Link> <DeliveryStatusBadge status={g.delivery.status} />
+          {t('od.trip')} <Link to={`/admin/deliveries/${g.delivery.id}`} className="font-medium text-brand hover:underline">{g.delivery.reference}</Link> <DeliveryStatusBadge status={g.delivery.status} />
         </div>
       )}
       <div className="flex flex-wrap gap-2 border-t border-ink-100 p-3">
         {g.status === 'CONFIRMED' && can('dispatch.assign') && (
-          <Button icon={Truck} onClick={() => setPlan(true)}>Assign truck & driver</Button>
+          <Button icon={Truck} onClick={() => setPlan(true)}>{t('grp.assignTruckDriver')}</Button>
         )}
         {editable && (
           <>
-            <Button variant="secondary" icon={Scissors} disabled={pick.size < 2 || g.orders.length - pick.size < 2} onClick={() => split.mutate({ orderIds: [...pick] })} title="Select at least two orders, leaving at least two behind">
-              Split selected
+            <Button variant="secondary" icon={Scissors} disabled={pick.size < 2 || g.orders.length - pick.size < 2} onClick={() => split.mutate({ orderIds: [...pick] })} title={t('grp.selectAtLeastTwo')}>
+              {t('grp.splitSelected')}
             </Button>
-            <Button variant="ghost" className="text-red-600" onClick={() => setDissolve(true)}>Dissolve</Button>
+            <Button variant="ghost" className="text-red-600" onClick={() => setDissolve(true)}>{t('grp.dissolve')}</Button>
           </>
         )}
-        {g.status === 'PLANNED' && <p className="text-xs text-ink-500">To change this group, cancel its trip plan first (from the trip page).</p>}
+        {g.status === 'PLANNED' && <p className="text-xs text-ink-500">{t('grp.toChangeThisGroup')}</p>}
       </div>
       <details className="border-t border-ink-100 px-4 py-3 text-sm">
-        <summary className="cursor-pointer font-medium">Group audit trail</summary>
+        <summary className="cursor-pointer font-medium">{t('grp.groupAuditTrail')}</summary>
         <ul className="mt-2 space-y-1.5">
           {g.auditTrail.map((a: any) => (
-            <li key={a.id} className="text-xs"><span className="text-ink-800">{a.summary}</span><br /><span className="text-ink-500">{a.actor ?? 'System'} · {fmtDateTime(a.created_at)}</span></li>
+            <li key={a.id} className="text-xs"><span className="text-ink-800">{a.summary}</span><br /><span className="text-ink-500">{a.actor ?? t('od.system')} · {fmtDateTime(a.created_at)}</span></li>
           ))}
         </ul>
       </details>
       <PlanTripModal open={plan} onClose={() => { setPlan(false); refresh(); }} target={{ groupId: g.id, label: g.reference, weightKg: g.totalWeightKg, stops: g.orders.length, plannedDate: g.plannedDate, allReady: g.orders.every((o: any) => o.status === 'READY_FOR_DISPATCH') }} />
-      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title={`Remove ${remove?.orderNumber}?`} description={g.orders.length <= 2 ? 'Only one order would remain, so the group will be dissolved.' : 'The order becomes a single order again.'} reasonLabel="Reason" reasonRequired tone="danger" confirmLabel="Remove" loading={removeM.isPending} onConfirm={(reason) => removeM.mutate({ orderId: remove.id, reason })} />
-      <ConfirmDialog open={dissolve} onClose={() => setDissolve(false)} title={`Dissolve ${g.reference}?`} description="All orders return to the single-order queue. Customer orders are not affected." reasonLabel="Reason" reasonRequired tone="danger" confirmLabel="Dissolve" loading={dissolveM.isPending} onConfirm={(r) => dissolveM.mutate(r)} />
+      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title={`Remove ${remove?.orderNumber}?`} description={g.orders.length <= 2 ? t('grp.onlyOneOrderWould') : t('grp.theOrderBecomesA')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('common.remove')} loading={removeM.isPending} onConfirm={(reason) => removeM.mutate({ orderId: remove.id, reason })} />
+      <ConfirmDialog open={dissolve} onClose={() => setDissolve(false)} title={`Dissolve ${g.reference}?`} description={t('grp.allOrdersReturnTo')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('grp.dissolve')} loading={dissolveM.isPending} onConfirm={(r) => dissolveM.mutate(r)} />
       {split.dialog}
     </Card>
   );
@@ -135,7 +136,7 @@ export default function Groups() {
   const focusId = sp.get('focus') ? Number(sp.get('focus')) : null;
   const q = useQuery({ queryKey: ['groups', 'all'], queryFn: () => api.get('/admin/dispatch/groups?status=CONFIRMED,PLANNED,IN_PROGRESS,COMPLETED,CANCELLED'), refetchInterval: 30_000 });
   const merge = useAckMutation((b: Record<string, unknown>) => api.post('/admin/dispatch/groups/merge', b), () => {
-    toast.success('Groups merged');
+    toast.success(t('grp.groupsMerged'));
     setMergeSel(new Set());
     qc.invalidateQueries({ predicate: (x) => ['groups', 'group', 'dispatch-board'].includes(String(x.queryKey[0])) });
   });
@@ -156,7 +157,7 @@ export default function Groups() {
   return (
     <div>
       <PageHeader
-        title="Grouped deliveries"
+        title={t('admin.nav.groupedDeliveries')}
         subtitle="Orders from different customers planned onto one trip. Each customer's order stays separate."
         actions={
           <>
@@ -165,8 +166,8 @@ export default function Groups() {
                 Merge {mergeSel.size} groups
               </Button>
             )}
-            <Link to="/admin/dispatch"><Button variant="secondary" icon={Waypoints}>Suggestions & unassigned orders</Button></Link>
-            <Segmented value={view} onChange={setView} options={[{ value: 'table', label: 'Table', icon: List }, { value: 'map', label: 'Map', icon: MapIcon }]} />
+            <Link to="/admin/dispatch"><Button variant="secondary" icon={Waypoints}>{t('grp.suggestionsUnassignedOrders')}</Button></Link>
+            <Segmented value={view} onChange={setView} options={[{ value: 'table', label: t('grp.table'), icon: List }, { value: 'map', label: t('grp.map'), icon: MapIcon }]} />
           </>
         }
       />
@@ -178,7 +179,7 @@ export default function Groups() {
           ) : q.error ? (
             <ErrorState error={q.error} />
           ) : !groups.length ? (
-            <EmptyState icon={Waypoints} title={`No ${TAB_LABEL[tab].toLowerCase()} groups`} description={tab === 'CONFIRMED' ? 'Confirm a suggestion or create a group from the dispatch board.' : undefined} />
+            <EmptyState icon={Waypoints} title={`No ${TAB_LABEL[tab].toLowerCase()} groups`} description={tab === 'CONFIRMED' ? t('grp.confirmASuggestionOr') : undefined} />
           ) : view === 'map' ? (
             <MapView
               className="h-[560px]"
@@ -192,17 +193,17 @@ export default function Groups() {
               selectedKeys={focusId ? new Set([focusId]) : undefined}
               columns={[
                 ...(tab === 'CONFIRMED' && can('dispatch.manage_groups')
-                  ? [{ key: 'sel', header: '', cell: (g: any) => <span onClick={(e) => e.stopPropagation()}><Checkbox label={<span className="sr-only">Select for merge</span>} checked={mergeSel.has(g.id)} onChange={(v) => setMergeSel((p) => { const n = new Set(p); if (v) n.add(g.id); else n.delete(g.id); return n; })} /></span> }]
+                  ? [{ key: 'sel', header: '', cell: (g: any) => <span onClick={(e) => e.stopPropagation()}><Checkbox label={<span className="sr-only">{t('grp.selectForMerge')}</span>} checked={mergeSel.has(g.id)} onChange={(v) => setMergeSel((p) => { const n = new Set(p); if (v) n.add(g.id); else n.delete(g.id); return n; })} /></span> }]
                   : []),
-                { key: 'ref', header: 'Group', cell: (g: any) => <span className="font-medium">{g.reference}</span> },
-                { key: 'cust', header: 'Customers', cell: (g: any) => <span className="line-clamp-2 max-w-[280px] text-xs text-ink-600">{g.orders.map((o: any) => o.customerName).join(', ')}</span> },
-                { key: 'n', header: 'Orders', align: 'right', cell: (g: any) => g.orders.length },
-                { key: 'q', header: 'Cylinders', align: 'right', cell: (g: any) => g.totalQuantity },
-                { key: 'w', header: 'Weight', align: 'right', cell: (g: any) => fmtKg(g.totalWeightKg) },
-                { key: 'v', header: 'Value', align: 'right', cell: (g: any) => formatMoney(g.totalValue) },
-                { key: 'd', header: 'Planned', cell: (g: any) => <span className="text-xs">{g.plannedDate ? fmtDate(g.plannedDate) : '—'}</span> },
-                { key: 't', header: 'Trip', cell: (g: any) => (g.delivery ? <span className="text-xs">{g.delivery.reference} · {g.delivery.truckReg}{g.delivery.driverName ? ` · ${g.delivery.driverName}` : <Badge tone="amber" className="ml-1">no driver</Badge>}</span> : <span className="text-xs text-ink-400">—</span>) },
-                { key: 's', header: 'Status', cell: (g: any) => <GroupStatusBadge status={g.status} /> },
+                { key: 'ref', header: t('ao.group'), cell: (g: any) => <span className="font-medium">{g.reference}</span> },
+                { key: 'cust', header: t('admin.nav.customers'), cell: (g: any) => <span className="line-clamp-2 max-w-[280px] text-xs text-ink-600">{g.orders.map((o: any) => o.customerName).join(', ')}</span> },
+                { key: 'n', header: t('admin.nav.orders'), align: 'right', cell: (g: any) => g.orders.length },
+                { key: 'q', header: t('grp.cylinders'), align: 'right', cell: (g: any) => g.totalQuantity },
+                { key: 'w', header: t('orders.weight'), align: 'right', cell: (g: any) => fmtKg(g.totalWeightKg) },
+                { key: 'v', header: t('grp.value'), align: 'right', cell: (g: any) => formatMoney(g.totalValue) },
+                { key: 'd', header: t('enum.groupStatus.PLANNED'), cell: (g: any) => <span className="text-xs">{g.plannedDate ? fmtDate(g.plannedDate) : '—'}</span> },
+                { key: 't', header: t('od.trip'), cell: (g: any) => (g.delivery ? <span className="text-xs">{g.delivery.reference} · {g.delivery.truckReg}{g.delivery.driverName ? ` · ${g.delivery.driverName}` : <Badge tone="amber" className="ml-1">{t('grp.noDriver')}</Badge>}</span> : <span className="text-xs text-ink-400">—</span>) },
+                { key: 's', header: t('ordersList.status'), cell: (g: any) => <GroupStatusBadge status={g.status} /> },
               ]}
             />
           )}

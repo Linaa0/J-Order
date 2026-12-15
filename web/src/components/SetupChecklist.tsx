@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Circle, Rocket } from 'lucide-react';
 import { api } from '../lib/api';
 import { Alert, Card, CardHeader, ProgressBar } from './ui';
+import { t, tMaybe } from '../i18n';
 
 /** Go-live checklist shown to administrators until everything is configured. */
 export function SetupChecklist() {
@@ -13,21 +14,21 @@ export function SetupChecklist() {
   return (
     <div className="space-y-3">
       {sampleDataPresent && (
-        <Alert tone={production ? 'error' : 'warning'} title="Sample (fictional) data is present">
-          Products, customers or trucks marked “Sample” / “DEV SAMPLE” were created for testing. Do not use this database for real operations — start the live system from an empty database.
+        <Alert tone={production ? 'error' : 'warning'} title={t('setup.sampleTitle')}>
+          {t('setup.sampleBody')}
         </Alert>
       )}
       {!ready && (
         <Card>
-          <CardHeader title="Getting ready to go live" subtitle={`${done} of ${items.length} steps complete`} icon={Rocket} />
+          <CardHeader title={t('setup.title')} subtitle={t('setup.progress', { done, total: items.length })} icon={Rocket} />
           <div className="px-4 pt-3"><ProgressBar value={(done / items.length) * 100} tone="green" /></div>
           <ul className="grid gap-x-6 gap-y-1 p-4 sm:grid-cols-2">
             {items.map((i: any) => (
               <li key={i.key} className="flex items-start gap-2 py-1 text-sm">
                 {i.done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <Circle className="mt-0.5 size-4 shrink-0 text-ink-300" />}
                 <span>
-                  {i.href && !i.done ? <Link to={i.href} className="font-medium text-brand hover:underline">{i.label}</Link> : <span className={i.done ? 'text-ink-500 line-through' : 'font-medium'}>{i.label}</span>}
-                  {!i.done && i.hint && <span className="block text-xs text-ink-500">{i.hint}</span>}
+                  {i.href && !i.done ? <Link to={i.href} className="font-medium text-brand hover:underline">{tMaybe(`setup.${i.key}.label`) ?? i.label}</Link> : <span className={i.done ? 'text-ink-500 line-through' : 'font-medium'}>{tMaybe(`setup.${i.key}.label`) ?? i.label}</span>}
+                  {!i.done && i.hint && <span className="block text-xs text-ink-500">{tMaybe(`setup.${i.key}.hint`) ?? i.hint}</span>}
                 </span>
               </li>
             ))}

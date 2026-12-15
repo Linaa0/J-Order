@@ -5,6 +5,7 @@ import { api, qs } from '../../lib/api';
 import { fmtDateTime } from '../../lib/format';
 import { DataTable } from '../../components/DataTable';
 import { Badge, Card, Modal, PageHeader, Pagination, SearchInput, Select } from '../../components/ui';
+import { t } from '../../i18n';
 
 const ENTITIES = ['order', 'payment', 'delivery', 'delivery_group', 'customer', 'product', 'truck', 'driver', 'user', 'role', 'settings', 'branch', 'report'];
 
@@ -17,12 +18,12 @@ export default function AuditLog() {
   const r = useQuery({ queryKey: ['audit', query], queryFn: () => api.get(`/admin/audit-logs${query}`), placeholderData: keepPreviousData });
   return (
     <div>
-      <PageHeader title="Audit log" subtitle="Who did what, and when — approvals, payment verification, grouping, truck and driver assignment, deliveries and configuration changes." />
+      <PageHeader title={t('admin.nav.audit')} subtitle={t('audit.whoDidWhatAnd')} />
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-ink-100 p-3">
-          <SearchInput className="w-full sm:w-80" value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search summaries, e.g. JGO-2026-000012" />
-          <Select className="w-48" aria-label="Entity" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}>
-            <option value="">All records</option>
+          <SearchInput className="w-full sm:w-80" value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t('audit.searchSummariesEG')} />
+          <Select className="w-48" aria-label={t('audit.entity')} value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}>
+            <option value="">{t('audit.allRecords')}</option>
             {ENTITIES.map((e) => <option key={e} value={e}>{e.replace('_', ' ')}</option>)}
           </Select>
         </div>
@@ -33,13 +34,13 @@ export default function AuditLog() {
           rowKey={(a: any) => a.id}
           onRowClick={(a: any) => a.changes && setDetail(a)}
           dense
-          empty={{ icon: FileClock, title: 'No audit entries' }}
+          empty={{ icon: FileClock, title: t('audit.noAuditEntries') }}
           columns={[
-            { key: 't', header: 'When', cell: (a: any) => <span className="text-xs whitespace-nowrap">{fmtDateTime(a.createdAt)}</span> },
-            { key: 'u', header: 'Who', cell: (a: any) => <div className="text-xs"><p className="font-medium">{a.actor ?? 'System'}</p><p className="text-ink-500">{a.actorRole?.replace(/_/g, ' ').toLowerCase()}</p></div> },
-            { key: 'a', header: 'Action', cell: (a: any) => <Badge tone="gray" dot={false}>{a.action}</Badge> },
-            { key: 's', header: 'Summary', cell: (a: any) => <span className="text-sm">{a.summary}</span> },
-            { key: 'ip', header: 'IP', cell: (a: any) => <span className="text-xs text-ink-400">{a.ip ?? ''}</span> },
+            { key: 't', header: t('whatsapp.when'), cell: (a: any) => <span className="text-xs whitespace-nowrap">{fmtDateTime(a.createdAt)}</span> },
+            { key: 'u', header: t('audit.who'), cell: (a: any) => <div className="text-xs"><p className="font-medium">{a.actor ?? t('od.system')}</p><p className="text-ink-500">{a.actorRole?.replace(/_/g, ' ').toLowerCase()}</p></div> },
+            { key: 'a', header: t('audit.action'), cell: (a: any) => <Badge tone="gray" dot={false}>{a.action}</Badge> },
+            { key: 's', header: t('audit.summary'), cell: (a: any) => <span className="text-sm">{a.summary}</span> },
+            { key: 'ip', header: t('audit.ip'), cell: (a: any) => <span className="text-xs text-ink-400">{a.ip ?? ''}</span> },
           ]}
         />
         {r.data && <Pagination page={page} pageSize={50} total={r.data.total} onPage={setPage} />}

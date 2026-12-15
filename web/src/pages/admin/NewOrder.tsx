@@ -9,6 +9,7 @@ import { addDays, displayEmail, kigaliToday } from '../../lib/format';
 import { LocationPicker } from '../../components/MapView';
 import { QtyStepper, useCatalogue } from '../customer/Shop';
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, SearchInput, Select, Textarea, cx, useToast } from '../../components/ui';
+import { t } from '../../i18n';
 
 interface AddrForm {
   label: string;
@@ -17,16 +18,16 @@ interface AddrForm {
   sector: string;
   landmark: string;
 }
-const emptyAddr: AddrForm = { label: 'Delivery point', addressLine: '', district: '', sector: '', landmark: '' };
+const emptyAddr: AddrForm = { label: t('checkout.deliveryPoint'), addressLine: '', district: '', sector: '', landmark: '' };
 
 function AddressFields({ v, set }: { v: AddrForm; set: (v: AddrForm) => void }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Label" required><Input value={v.label} onChange={(e) => set({ ...v, label: e.target.value })} /></Field>
-      <Field label="Address / street" required><Input value={v.addressLine} onChange={(e) => set({ ...v, addressLine: e.target.value })} placeholder="e.g. KG 7 Ave, house 12" /></Field>
-      <Field label="District"><Input value={v.district} onChange={(e) => set({ ...v, district: e.target.value })} /></Field>
-      <Field label="Sector"><Input value={v.sector} onChange={(e) => set({ ...v, sector: e.target.value })} /></Field>
-      <Field label="Landmark / directions" className="sm:col-span-2"><Input value={v.landmark} onChange={(e) => set({ ...v, landmark: e.target.value })} /></Field>
+      <Field label={t('set.label')} required><Input value={v.label} onChange={(e) => set({ ...v, label: e.target.value })} /></Field>
+      <Field label={t('address.street')} required><Input value={v.addressLine} onChange={(e) => set({ ...v, addressLine: e.target.value })} placeholder={t('address.streetPlaceholder')} /></Field>
+      <Field label={t('address.district')}><Input value={v.district} onChange={(e) => set({ ...v, district: e.target.value })} /></Field>
+      <Field label={t('address.sector')}><Input value={v.sector} onChange={(e) => set({ ...v, sector: e.target.value })} /></Field>
+      <Field label={t('address.landmark')} className="sm:col-span-2"><Input value={v.landmark} onChange={(e) => set({ ...v, landmark: e.target.value })} /></Field>
     </div>
   );
 }
@@ -35,7 +36,7 @@ const addrBody = (v: AddrForm, pin: { lat: number; lng: number }) => ({ label: v
 function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: { id: number; displayName: string }) => void }) {
   const toast = useToast();
   const [f, setF] = useState({ customerType: 'INDIVIDUAL', fullName: '', businessName: '', phone: '', email: '', tin: '', purchaseCode: '' });
-  const [addr, setAddr] = useState<AddrForm>({ ...emptyAddr, label: 'Home' });
+  const [addr, setAddr] = useState<AddrForm>({ ...emptyAddr, label: t('nav.home') });
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const m = useMutation({
@@ -59,22 +60,22 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
   });
   const business = f.customerType === 'BUSINESS';
   return (
-    <Modal open onClose={onClose} size="lg" title="Register customer" description="For customers who order by phone or at the depot. E-mail is optional — with an e-mail the customer can later use “Forgot password” to order online." footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate()}>Register customer</Button></>}>
+    <Modal open onClose={onClose} size="lg" title={t('no.registerCustomer')} description={t('no.forCustomersWhoOrder')} footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button><Button loading={m.isPending} onClick={() => m.mutate()}>{t('no.registerCustomer')}</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Type">
+        <Field label={t('od.type')}>
           <Select value={f.customerType} onChange={(e) => setF({ ...f, customerType: e.target.value })}>
-            <option value="INDIVIDUAL">Individual / household</option>
-            <option value="BUSINESS">Business</option>
+            <option value="INDIVIDUAL">{t('auth.typeIndividual')}</option>
+            <option value="BUSINESS">{t('enum.customerType.BUSINESS')}</option>
           </Select>
         </Field>
-        {business && <Field label="Business name" required error={errors.businessName}><Input value={f.businessName} onChange={(e) => setF({ ...f, businessName: e.target.value })} /></Field>}
-        <Field label={business ? 'Contact person' : 'Full name'} required error={errors.fullName}><Input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
-        <Field label="Phone" required error={errors.phone}><Input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+250 78X XXX XXX" /></Field>
-        <Field label="E-mail (optional)" error={errors.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="TIN" error={errors.tin}><Input inputMode="numeric" value={f.tin} onChange={(e) => setF({ ...f, tin: e.target.value })} /></Field>
-        <Field label="Purchase code"><Input value={f.purchaseCode} onChange={(e) => setF({ ...f, purchaseCode: e.target.value })} /></Field>
+        {business && <Field label={t('auth.businessName')} required error={errors.businessName}><Input value={f.businessName} onChange={(e) => setF({ ...f, businessName: e.target.value })} /></Field>}
+        <Field label={business ? t('auth.contactPerson') : t('auth.fullName')} required error={errors.fullName}><Input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+        <Field label={t('users.phone')} required error={errors.phone}><Input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+250 78X XXX XXX" /></Field>
+        <Field label={t('auth.emailOptional')} error={errors.email}><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label={t('auth.tin')} error={errors.tin}><Input inputMode="numeric" value={f.tin} onChange={(e) => setF({ ...f, tin: e.target.value })} /></Field>
+        <Field label={t('auth.purchaseCode')}><Input value={f.purchaseCode} onChange={(e) => setF({ ...f, purchaseCode: e.target.value })} /></Field>
       </div>
-      <p className="mt-5 mb-2 text-sm font-medium">Delivery location <span className="font-normal text-ink-500">(you can add it later)</span></p>
+      <p className="mt-5 mb-2 text-sm font-medium">{t('auth.stepLocation')} <span className="font-normal text-ink-500">(you can add it later)</span></p>
       <LocationPicker value={pin} onChange={setPin} className="h-56" />
       <div className="mt-3"><AddressFields v={addr} set={setAddr} /></div>
     </Modal>
@@ -91,8 +92,8 @@ function NewAddressModal({ customerId, onClose, onCreated }: { customerId: numbe
     onError: toast.error,
   });
   return (
-    <Modal open onClose={onClose} size="lg" title="Add delivery location" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!pin || addr.addressLine.trim().length < 3} loading={m.isPending} onClick={() => m.mutate()}>Save location</Button></>}>
-      <p className="mb-2 text-sm text-ink-600">Ask the customer for a nearby landmark, then drop the pin as precisely as possible.</p>
+    <Modal open onClose={onClose} size="lg" title={t('no.addDeliveryLocation')} footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button><Button disabled={!pin || addr.addressLine.trim().length < 3} loading={m.isPending} onClick={() => m.mutate()}>{t('no.saveLocation')}</Button></>}>
+      <p className="mb-2 text-sm text-ink-600">{t('no.askTheCustomerFor')}</p>
       <LocationPicker value={pin} onChange={setPin} className="h-64" />
       <div className="mt-3"><AddressFields v={addr} set={setAddr} /></div>
     </Modal>
@@ -162,33 +163,33 @@ export default function NewOrder() {
       qc.invalidateQueries({ queryKey: ['admin-orders'] });
       nav(`/admin/orders/${r.order.id}`);
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'Could not create the order'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('no.couldNotCreateThe')),
   });
 
   return (
     <div className="max-w-6xl">
       <PageHeader
-        back={<Link to="/admin/orders" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" /> Orders</Link>}
-        title="New order"
-        subtitle="Take an order by phone or at the depot. Prices, stock and scheduling rules are the same as online orders."
+        back={<Link to="/admin/orders" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" /> {t('admin.nav.orders')}</Link>}
+        title={t('ordersList.newOrder')}
+        subtitle={t('no.takeAnOrderBy')}
       />
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <div className="space-y-5">
           <Card>
-            <CardHeader title="1 · Customer" actions={!customer && <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setNewCustomer(true)}>Register new customer</Button>} />
+            <CardHeader title="1 · Customer" actions={!customer && <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setNewCustomer(true)}>{t('no.registerNewCustomer')}</Button>} />
             <div className="p-4">
               {customer ? (
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-medium">{customer.displayName}</p>
                     <p className="text-sm text-ink-500"><Phone className="mr-1 inline size-3.5" />{customer.phone ?? ''} {displayEmail(customer.email) && `· ${displayEmail(customer.email)}`}</p>
-                    {customer.verificationStatus && customer.verificationStatus !== 'VERIFIED' && <Badge tone="amber" className="mt-1">Unverified</Badge>}
+                    {customer.verificationStatus && customer.verificationStatus !== 'VERIFIED' && <Badge tone="amber" className="mt-1">{t('enum.verification.UNVERIFIED')}</Badge>}
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => { setCustomer(null); setAddressId(null); }}>Change</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setCustomer(null); setAddressId(null); }}>{t('no.change')}</Button>
                 </div>
               ) : (
                 <>
-                  <SearchInput value={search} onChange={setSearch} placeholder="Search by name, phone, TIN or e-mail" />
+                  <SearchInput value={search} onChange={setSearch} placeholder={t('no.searchByNamePhone')} />
                   {search.trim().length >= 2 && (
                     <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-200">
                       {results.data?.rows.map((c: any) => (
@@ -198,7 +199,7 @@ export default function NewOrder() {
                           </button>
                         </li>
                       ))}
-                      {results.data && !results.data.rows.length && <li className="px-3 py-3 text-sm text-ink-500">No match. <button className="font-medium text-brand hover:underline" onClick={() => setNewCustomer(true)}>Register a new customer</button></li>}
+                      {results.data && !results.data.rows.length && <li className="px-3 py-3 text-sm text-ink-500">{t('no.noMatch')} <button className="font-medium text-brand hover:underline" onClick={() => setNewCustomer(true)}>{t('no.registerANewCustomer')}</button></li>}
                     </ul>
                   )}
                 </>
@@ -208,7 +209,7 @@ export default function NewOrder() {
 
           {customer && (
             <Card>
-              <CardHeader title="2 · Delivery location" actions={<Button size="sm" variant="secondary" icon={Plus} onClick={() => setNewAddress(true)}>Add location</Button>} />
+              <CardHeader title="2 · Delivery location" actions={<Button size="sm" variant="secondary" icon={Plus} onClick={() => setNewAddress(true)}>{t('no.addLocation')}</Button>} />
               <div className="grid gap-2 p-4 sm:grid-cols-2">
                 {addrList.map((a) => (
                   <button key={a.id} onClick={() => setAddressId(a.id)} className={cx('focus-ring rounded-xl border p-3 text-left', selectedAddressId === a.id ? 'border-brand bg-brand/5 ring-1 ring-brand' : 'border-ink-200')}>
@@ -217,7 +218,7 @@ export default function NewOrder() {
                     {a.landmark && <p className="text-xs text-ink-400">{a.landmark}</p>}
                   </button>
                 ))}
-                {!addrList.length && !addresses.isLoading && <Alert tone="warning" className="sm:col-span-2">This customer has no saved location yet — add one to continue.</Alert>}
+                {!addrList.length && !addresses.isLoading && <Alert tone="warning" className="sm:col-span-2">{t('no.thisCustomerHasNo')}</Alert>}
               </div>
             </Card>
           )}
@@ -244,20 +245,20 @@ export default function NewOrder() {
             <Card>
               <CardHeader title="4 · Schedule & payment" />
               <div className="grid gap-3 p-4 sm:grid-cols-2">
-                <Field label="Delivery date" hint="Leave empty for the earliest available"><Input type="date" min={kigaliToday()} max={addDays(kigaliToday(), cfg.scheduling.maxDaysAhead)} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-                <Field label="Time window">
+                <Field label={t('no.deliveryDate')} hint={t('no.leaveEmptyForThe')}><Input type="date" min={kigaliToday()} max={addDays(kigaliToday(), cfg.scheduling.maxDaysAhead)} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+                <Field label={t('no.timeWindow')}>
                   <Select value={win} onChange={(e) => setWin(e.target.value)}>
-                    <option value="">Any time</option>
+                    <option value="">{t('time.anyTime')}</option>
                     {cfg.scheduling.deliveryWindows.map((w) => <option key={w.start} value={`${w.start}-${w.end}`}>{w.start}–{w.end}</option>)}
                   </Select>
                 </Field>
-                <Field label="Payment method" className="sm:col-span-2">
+                <Field label={t('checkout.paymentMethod')} className="sm:col-span-2">
                   <Select value={effectiveMethod} onChange={(e) => setMethodId(e.target.value)}>
                     {methods.data?.methods.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.payOnDelivery ? ' (pay on delivery)' : ''}</option>)}
                   </Select>
                 </Field>
-                <Field label="Delivery instructions (visible to the driver)" className="sm:col-span-2"><Textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></Field>
-                <Field label="Internal note (staff only)" className="sm:col-span-2"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+                <Field label={t('no.deliveryInstructionsVisibleTo')} className="sm:col-span-2"><Textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></Field>
+                <Field label={t('no.internalNoteStaffOnly')} className="sm:col-span-2"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
               </div>
             </Card>
           )}
@@ -265,22 +266,22 @@ export default function NewOrder() {
 
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <Card className="p-4">
-            <h2 className="text-sm font-semibold">Summary</h2>
+            <h2 className="text-sm font-semibold">{t('audit.summary')}</h2>
             {totals ? (
               <dl className="tabular mt-3 space-y-1.5 text-sm">
                 {lines.map((l) => <div key={l.p.id} className="flex justify-between text-ink-600"><dt>{l.quantity} × {l.p.name}</dt><dd>{formatMoney(Number(l.p.unitPrice) * l.quantity)}</dd></div>)}
-                <div className="flex justify-between border-t border-ink-100 pt-2 text-ink-600"><dt>Weight</dt><dd>{formatWeight(totals.totalWeightKg)}</dd></div>
-                <div className="flex justify-between text-ink-600"><dt>Delivery fee</dt><dd>{formatMoney(totals.deliveryFee)}</dd></div>
-                <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatMoney(totals.total)}</dd></div>
+                <div className="flex justify-between border-t border-ink-100 pt-2 text-ink-600"><dt>{t('orders.weight')}</dt><dd>{formatWeight(totals.totalWeightKg)}</dd></div>
+                <div className="flex justify-between text-ink-600"><dt>{t('orders.deliveryFee')}</dt><dd>{formatMoney(totals.deliveryFee)}</dd></div>
+                <div className="flex justify-between text-base font-semibold"><dt>{t('whatsapp.total')}</dt><dd>{formatMoney(totals.total)}</dd></div>
               </dl>
             ) : (
-              <p className="mt-3 text-sm text-ink-500">{customer ? 'Add products to see the total.' : 'Choose or register the customer first.'}</p>
+              <p className="mt-3 text-sm text-ink-500">{customer ? t('no.addProductsToSee') : t('no.chooseOrRegisterThe')}</p>
             )}
             {error && <Alert tone="error" className="mt-3">{error}</Alert>}
             <Button className="mt-4 w-full" size="lg" variant="accent" disabled={!customer || !selectedAddressId || !lines.length} loading={submit.isPending} onClick={() => { setError(null); submit.mutate(); }}>
-              Create order
+              {t('no.createOrder')}
             </Button>
-            <p className="mt-2 text-center text-xs text-ink-500">The order starts as Pending and follows the normal approval flow.</p>
+            <p className="mt-2 text-center text-xs text-ink-500">{t('no.theOrderStartsAs')}</p>
           </Card>
         </aside>
       </div>
