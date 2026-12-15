@@ -1354,5 +1354,32 @@
   },
   "chart": {
     "total": "total"
+  },
+  "fix": {
+    "planDelivery": "Plan delivery · {label}",
+    "planDeliveryDesc": "{stops} stop(s) · total load {load}. Capacity is a hard limit; only available trucks can be selected.",
+    "rolePermissions": "{role} permissions",
+    "customerRegistered": "{name} registered",
+    "orderCreated": "Order {n} created",
+    "routingOsrm": "Road routing: OSRM",
+    "routingNone": "Road routing: not configured (straight-line estimates)",
+    "customerSince": "{type} customer since {date}",
+    "deliveryLocations": "Delivery locations ({n})",
+    "groupRef": "Group {ref}",
+    "roadRouting": "road routing",
+    "straightLine": "straight-line estimate",
+    "duration": "{h} h {m} min",
+    "locationShared": "Driver location shared {time}",
+    "deliveredTo": "Delivered {time} to {name}",
+    "failedAt": "Failed {time} — {reason}",
+    "cancelRef": "Cancel {ref}?",
+    "removeStopN": "Remove stop {n}?",
+    "manual": "Created manually",
+    "created": "created {date}",
+    "forDate": "for {date}",
+    "removeRef": "Remove {ref}?",
+    "dissolveRef": "Dissolve {ref}?",
+    "noGroups": "No groups here",
+    "tripsBehind": "{n} trip(s) running behind plan"
   }
 }

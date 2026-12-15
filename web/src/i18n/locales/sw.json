@@ -1354,5 +1354,32 @@
   },
   "chart": {
     "total": "jumla"
+  },
+  "fix": {
+    "planDelivery": "Panga usafirishaji · {label}",
+    "planDeliveryDesc": "Vituo {stops} · mzigo wote {load}. Uwezo ni kikomo; malori yanayopatikana tu ndiyo yanachaguliwa.",
+    "rolePermissions": "Ruhusa za {role}",
+    "customerRegistered": "{name} amesajiliwa",
+    "orderCreated": "Oda {n} imeundwa",
+    "routingOsrm": "Njia za barabara: OSRM",
+    "routingNone": "Njia za barabara: hazijawekwa (makadirio ya mstari mnyoofu)",
+    "customerSince": "Mteja ({type}) tangu {date}",
+    "deliveryLocations": "Maeneo ya kuletewa ({n})",
+    "groupRef": "Kikundi {ref}",
+    "roadRouting": "njia za barabara",
+    "straightLine": "makadirio ya mstari mnyoofu",
+    "duration": "saa {h} dakika {m}",
+    "locationShared": "Mahali pa dereva pameshirikiwa {time}",
+    "deliveredTo": "Imefikishwa {time} kwa {name}",
+    "failedAt": "Imeshindikana {time} — {reason}",
+    "cancelRef": "Ghairi {ref}?",
+    "removeStopN": "Ondoa kituo {n}?",
+    "manual": "Imeundwa kwa mkono",
+    "created": "imeundwa {date}",
+    "forDate": "kwa {date}",
+    "removeRef": "Ondoa {ref}?",
+    "dissolveRef": "Vunja {ref}?",
+    "noGroups": "Hakuna vikundi hapa",
+    "tripsBehind": "Safari {n} zimechelewa"
   }
 }

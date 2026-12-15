@@ -13,7 +13,13 @@ import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyS
 import { t } from '../../i18n';
 
 type Tab = 'CONFIRMED' | 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-const TAB_LABEL: Record<Tab, string> = { CONFIRMED: t('grp.awaitingTruck'), PLANNED: t('enum.groupStatus.PLANNED'), IN_PROGRESS: t('grp.delivering'), COMPLETED: t('enum.groupStatus.COMPLETED'), CANCELLED: t('enum.groupStatus.CANCELLED') };
+const TAB_LABEL: Record<Tab, string> = {
+  get CONFIRMED() { return t('grp.awaitingTruck'); },
+  get PLANNED() { return t('enum.groupStatus.PLANNED'); },
+  get IN_PROGRESS() { return t('grp.delivering'); },
+  get COMPLETED() { return t('enum.groupStatus.COMPLETED'); },
+  get CANCELLED() { return t('enum.groupStatus.CANCELLED'); },
+};
 
 function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -59,7 +65,7 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
     <Card className="overflow-hidden">
       <CardHeader
         title={<span className="flex items-center gap-2">{g.reference} <GroupStatusBadge status={g.status} /></span>}
-        subtitle={`${g.source === 'SUGGESTED' ? t('grp.fromSuggestion') : g.source.toLowerCase()} · created ${fmtDateTime(g.createdAt)}${g.plannedDate ? ` · for ${fmtDate(g.plannedDate)}` : ''}`}
+        subtitle={`${g.source === 'SUGGESTED' ? t('grp.fromSuggestion') : t('fix.manual')} · ${t('fix.created', { date: fmtDateTime(g.createdAt) })}${g.plannedDate ? ` · ${t('fix.forDate', { date: fmtDate(g.plannedDate) })}` : ''}`}
         actions={<IconButton icon={X} label={t('common.close')} onClick={onClose} />}
       />
       <div className="grid grid-cols-4 gap-2 border-b border-ink-100 p-4 text-sm">
@@ -118,8 +124,8 @@ function GroupPanel({ groupId, onClose }: { groupId: number; onClose: () => void
         </ul>
       </details>
       <PlanTripModal open={plan} onClose={() => { setPlan(false); refresh(); }} target={{ groupId: g.id, label: g.reference, weightKg: g.totalWeightKg, stops: g.orders.length, plannedDate: g.plannedDate, allReady: g.orders.every((o: any) => o.status === 'READY_FOR_DISPATCH') }} />
-      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title={`Remove ${remove?.orderNumber}?`} description={g.orders.length <= 2 ? t('grp.onlyOneOrderWould') : t('grp.theOrderBecomesA')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('common.remove')} loading={removeM.isPending} onConfirm={(reason) => removeM.mutate({ orderId: remove.id, reason })} />
-      <ConfirmDialog open={dissolve} onClose={() => setDissolve(false)} title={`Dissolve ${g.reference}?`} description={t('grp.allOrdersReturnTo')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('grp.dissolve')} loading={dissolveM.isPending} onConfirm={(r) => dissolveM.mutate(r)} />
+      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title={t('fix.removeRef', { ref: remove?.orderNumber })} description={g.orders.length <= 2 ? t('grp.onlyOneOrderWould') : t('grp.theOrderBecomesA')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('common.remove')} loading={removeM.isPending} onConfirm={(reason) => removeM.mutate({ orderId: remove.id, reason })} />
+      <ConfirmDialog open={dissolve} onClose={() => setDissolve(false)} title={t('fix.dissolveRef', { ref: g.reference })} description={t('grp.allOrdersReturnTo')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('grp.dissolve')} loading={dissolveM.isPending} onConfirm={(r) => dissolveM.mutate(r)} />
       {split.dialog}
     </Card>
   );
@@ -179,7 +185,7 @@ export default function Groups() {
           ) : q.error ? (
             <ErrorState error={q.error} />
           ) : !groups.length ? (
-            <EmptyState icon={Waypoints} title={`No ${TAB_LABEL[tab].toLowerCase()} groups`} description={tab === 'CONFIRMED' ? t('grp.confirmASuggestionOr') : undefined} />
+            <EmptyState icon={Waypoints} title={t('fix.noGroups')} description={tab === 'CONFIRMED' ? t('grp.confirmASuggestionOr') : undefined} />
           ) : view === 'map' ? (
             <MapView
               className="h-[560px]"

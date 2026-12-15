@@ -336,7 +336,7 @@ export default function Dispatch() {
             {tab === 'trips' && (
               <div className="space-y-2.5 p-3">
                 {d.delayed.length > 0 && (
-                  <Alert tone="warning" title={`${d.delayed.length} trip(s) running behind plan`}>
+                  <Alert tone="warning" title={t('fix.tripsBehind', { n: d.delayed.length })}>
                     {d.delayed.map((t: any) => `${t.reference}: ${t.delayedReason}`).join(' · ')}
                   </Alert>
                 )}

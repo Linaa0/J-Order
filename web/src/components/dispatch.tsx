@@ -123,8 +123,8 @@ export function PlanTripModal({
         open={open}
         onClose={onClose}
         size="lg"
-        title={`Plan delivery · ${target.label}`}
-        description={`${target.stops} stop(s) · total load ${fmtKg(target.weightKg)}. Capacity is a hard limit; only available trucks can be selected.`}
+        title={tr('fix.planDelivery', { label: target.label })}
+        description={tr('fix.planDeliveryDesc', { stops: target.stops, load: fmtKg(target.weightKg) })}
         footer={
           <>
             <Button variant="secondary" onClick={onClose}>

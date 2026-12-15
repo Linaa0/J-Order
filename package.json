@@ -24,7 +24,7 @@
     "concurrently": "^9.1.2"
   },
   "engines": {
-    "node": ">=20.11"
+    "node": "22.x"
   },
   "optionalDependencies": {
     "@rollup/rollup-win32-x64-msvc": "4.68.8",

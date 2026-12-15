@@ -22,7 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type OrderStatus, type Permission } from '@jgo/shared';
-import { customerTypeLabel, failureReasonLabel, historyLabel, orderStatusLabel, paymentStatusLabel, stopStatusLabel } from '../../lib/labels';
+import { deliveryStatusLabel, customerTypeLabel, failureReasonLabel, historyLabel, orderStatusLabel, paymentStatusLabel, stopStatusLabel } from '../../lib/labels';
 import { customerUpdateLink } from '../../lib/whatsapp';
 import { api, download, newIdempotencyKey } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -30,7 +30,7 @@ import { displayEmail, fmtDate, fmtDateTime, fmtWindow, formatMoney, formatWeigh
 import { MapView } from '../../components/MapView';
 import { ClassificationBadge, DeliveryStatusBadge, GroupStatusBadge, OrderStatusBadge, PaymentRecordBadge, PaymentStatusBadge, StopStatusBadge } from '../../components/status';
 import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, DL, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, Select, Textarea, useToast } from '../../components/ui';
-import { t } from '../../i18n';
+import { t, tMaybe } from '../../i18n';
 
 interface Action {
   to: OrderStatus;
@@ -501,7 +501,7 @@ export default function AdminOrderDetail() {
               <Timeline
                 items={o.deliveryUpdates.map((d: any) => ({
                   id: d.id,
-                  title: `${d.fromStatus ? `${d.fromStatus.replace(/_/g, ' ').toLowerCase()} → ` : ''}${d.toStatus.replace(/_/g, ' ').toLowerCase()}`,
+                  title: `${d.fromStatus ? `${tMaybe(`enum.stopStatus.${d.fromStatus}`) ?? deliveryStatusLabel(d.fromStatus)} → ` : ''}${tMaybe(`enum.stopStatus.${d.toStatus}`) ?? deliveryStatusLabel(d.toStatus)}`,
                   meta: <>{fmtDateTime(d.createdAt)} · {d.actor ?? t('od.system')}{d.notes && <span className="block text-ink-600">{d.notes}</span>}</>,
                   tone: d.toStatus === 'FAILED' ? 'bg-red-500' : d.toStatus === 'DELIVERED' ? 'bg-emerald-500' : 'bg-teal-500',
                 }))}

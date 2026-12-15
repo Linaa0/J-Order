@@ -304,7 +304,7 @@ export default function Settings() {
         </Section>
       )}
       {tab === 'dispatch' && s && (
-        <Section k="dispatch" initial={s.dispatch} title={t('set.groupingRoutePlanning')} subtitle={`Road routing provider: ${q.data.routingProvider === 'osrm' ? 'OSRM' : 'none configured (straight-line estimates)'}`}>
+        <Section k="dispatch" initial={s.dispatch} title={t('set.groupingRoutePlanning')} subtitle={q.data.routingProvider === 'osrm' ? t('fix.routingOsrm') : t('fix.routingNone')}>
           {(v, set) => (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('set.proximityThresholdKm')} hint={t('set.maxDistanceBetweenOrders')}>{numIn(v.proximityKm, (n) => set({ ...v, proximityKm: n }), 0.1)}</Field>

@@ -18,7 +18,7 @@ interface AddrForm {
   sector: string;
   landmark: string;
 }
-const emptyAddr: AddrForm = { label: t('checkout.deliveryPoint'), addressLine: '', district: '', sector: '', landmark: '' };
+const emptyAddr = (): AddrForm => ({ label: t('checkout.deliveryPoint'), addressLine: '', district: '', sector: '', landmark: '' });
 
 function AddressFields({ v, set }: { v: AddrForm; set: (v: AddrForm) => void }) {
   return (
@@ -36,7 +36,7 @@ const addrBody = (v: AddrForm, pin: { lat: number; lng: number }) => ({ label: v
 function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: { id: number; displayName: string }) => void }) {
   const toast = useToast();
   const [f, setF] = useState({ customerType: 'INDIVIDUAL', fullName: '', businessName: '', phone: '', email: '', tin: '', purchaseCode: '' });
-  const [addr, setAddr] = useState<AddrForm>({ ...emptyAddr, label: t('nav.home') });
+  const [addr, setAddr] = useState<AddrForm>({ ...emptyAddr(), label: t('nav.home') });
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const m = useMutation({
@@ -50,7 +50,7 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
         address: pin && addr.addressLine.trim().length >= 3 ? addrBody(addr, pin) : null,
       }),
     onSuccess: (r: any) => {
-      toast.success(`${r.customer.displayName} registered`);
+      toast.success(t('fix.customerRegistered', { name: r.customer.displayName }));
       onCreated(r.customer);
     },
     onError: (e) => {
@@ -159,7 +159,7 @@ export default function NewOrder() {
       });
     },
     onSuccess: (r: any) => {
-      toast.success(`Order ${r.order.orderNumber} created`);
+      toast.success(t('fix.orderCreated', { n: r.order.orderNumber }));
       qc.invalidateQueries({ queryKey: ['admin-orders'] });
       nav(`/admin/orders/${r.order.id}`);
     },

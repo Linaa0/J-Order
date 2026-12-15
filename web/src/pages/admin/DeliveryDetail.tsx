@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Ban, Navigation, Phone, RefreshCw, Truck, UserRound, XCircle } from 'lucide-react';
-import { FAILURE_REASON_LABELS } from '@jgo/shared';
+import { failureReasonLabel } from '../../lib/labels';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtDateTime, fmtKg, fmtRelative, fmtTime } from '../../lib/format';
@@ -43,7 +43,7 @@ export default function DeliveryDetail() {
       <PageHeader
         back={<Link to="/admin/deliveries" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" /> {t('deld.trips')}</Link>}
         title={<span className="flex flex-wrap items-center gap-2">{d.reference} <DeliveryStatusBadge status={d.status} /></span>}
-        subtitle={`${d.groupReference ? `Group ${d.groupReference}` : t('del.singleOrder')} · ${fmtDate(d.plannedDate)}${d.plannedDeparture ? ` · departs ${d.plannedDeparture}` : ''}`}
+        subtitle={`${d.groupReference ? t('fix.groupRef', { ref: d.groupReference }) : t('del.singleOrder')} · ${fmtDate(d.plannedDate)}${d.plannedDeparture ? ` · ${t('driver.depart', { time: d.plannedDeparture })}` : ''}`}
         actions={
           can('dispatch.assign') && notStarted && (
             <>
@@ -72,9 +72,9 @@ export default function DeliveryDetail() {
             vehicles={d.lastLocation ? [{ id: 'v', lat: d.lastLocation.lat, lng: d.lastLocation.lng, label: d.truck.code, stale: d.lastLocation.stale, at: fmtRelative(d.lastLocation.receivedAt) }] : []}
           />
           <div className="flex flex-wrap gap-x-6 gap-y-1 border-t border-ink-100 px-4 py-2.5 text-xs text-ink-600">
-            <span>{t('deld.plannedDistance')} <b>{d.routeDistanceKm ? `${Number(d.routeDistanceKm).toLocaleString()} km` : '—'}</b> ({d.routeSource === 'ROAD' ? 'road routing' : 'straight-line estimate'})</span>
-            <span>{t('deld.plannedDuration')} <b>{d.routeDurationMin ? `${Math.floor(d.routeDurationMin / 60)} h ${d.routeDurationMin % 60} min` : '—'}</b></span>
-            <span>{d.status === 'IN_PROGRESS' ? (d.lastLocation ? `Driver location shared ${fmtRelative(d.lastLocation.receivedAt)}` : t('deld.driverIsNotSharing')) : ''}</span>
+            <span>{t('deld.plannedDistance')} <b>{d.routeDistanceKm ? `${Number(d.routeDistanceKm).toLocaleString()} km` : '—'}</b> ({d.routeSource === 'ROAD' ? t('fix.roadRouting') : t('fix.straightLine')})</span>
+            <span>{t('deld.plannedDuration')} <b>{d.routeDurationMin ? t('fix.duration', { h: Math.floor(d.routeDurationMin / 60), m: d.routeDurationMin % 60 }) : '—'}</b></span>
+            <span>{d.status === 'IN_PROGRESS' ? (d.lastLocation ? t('fix.locationShared', { time: fmtRelative(d.lastLocation.receivedAt) }) : t('deld.driverIsNotSharing')) : ''}</span>
           </div>
         </Card>
         <div className="space-y-5">
@@ -108,7 +108,7 @@ export default function DeliveryDetail() {
       </div>
 
       <Card>
-        <CardHeader title={t('deld.deliverySequence')} subtitle={`${d.completedStops} of ${d.stops.length} stops completed`} icon={Navigation} />
+        <CardHeader title={t('deld.deliverySequence')} subtitle={t('driver.stopsDone', { done: d.completedStops, total: d.stops.length })} icon={Navigation} />
         <ol className="divide-y divide-ink-100">
           {d.stops.map((s: any) => (
             <li key={s.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -119,7 +119,7 @@ export default function DeliveryDetail() {
                 <p className="text-xs text-ink-500">ETA {s.plannedArrival ?? '—'}{s.windowEnd && ` · window ends ${s.windowEnd}`}{s.legDistanceKm && ` · ${s.legDistanceKm} km from previous`}</p>
                 {s.completedAt && (
                   <p className="mt-1 text-xs text-ink-700">
-                    {s.status === 'DELIVERED' ? `Delivered ${fmtTime(s.completedAt)} to ${s.recipientName}` : `Failed ${fmtTime(s.completedAt)} — ${FAILURE_REASON_LABELS[s.failureReason as keyof typeof FAILURE_REASON_LABELS] ?? s.failureReason}`}
+                    {s.status === 'DELIVERED' ? t('fix.deliveredTo', { time: fmtTime(s.completedAt), name: s.recipientName }) : t('fix.failedAt', { time: fmtTime(s.completedAt), reason: failureReasonLabel(s.failureReason) })}
                     {s.notes && ` · “${s.notes}”`}
                   </p>
                 )}
@@ -150,8 +150,8 @@ export default function DeliveryDetail() {
       </Card>
 
       <AssignDriverModal open={assign} onClose={() => { setAssign(false); refresh(); }} delivery={d} />
-      <ConfirmDialog open={cancel} onClose={() => setCancel(false)} title={`Cancel ${d.reference}?`} description={t('deld.theTruckAndDriver')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('deld.cancelTrip')} loading={cancelM.isPending} onConfirm={(r) => cancelM.mutate(r)} />
-      <ConfirmDialog open={!!removeStop} onClose={() => setRemoveStop(null)} title={`Remove stop ${removeStop?.sequence}?`} description={t('deld.thisTripIsIn')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('deld.removeStop')} loading={removeM.isPending} onConfirm={(r) => removeM.mutate({ stopId: removeStop.id, reason: r })} />
+      <ConfirmDialog open={cancel} onClose={() => setCancel(false)} title={t('fix.cancelRef', { ref: d.reference })} description={t('deld.theTruckAndDriver')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('deld.cancelTrip')} loading={cancelM.isPending} onConfirm={(r) => cancelM.mutate(r)} />
+      <ConfirmDialog open={!!removeStop} onClose={() => setRemoveStop(null)} title={t('fix.removeStopN', { n: removeStop?.sequence })} description={t('deld.thisTripIsIn')} reasonLabel={t('od.reason')} reasonRequired tone="danger" confirmLabel={t('deld.removeStop')} loading={removeM.isPending} onConfirm={(r) => removeM.mutate({ stopId: removeStop.id, reason: r })} />
       <ConfirmDialog open={!!resolve} onClose={() => setResolve(null)} title={t('deld.resolveIssue')} description={resolve?.description} confirmLabel={t('deld.markResolved')} loading={resolveM.isPending} onConfirm={() => resolveM.mutate()}>
         <Textarea placeholder={t('deld.whatWasDone')} value={resolution} onChange={(e) => setResolution(e.target.value)} rows={3} />
       </ConfirmDialog>

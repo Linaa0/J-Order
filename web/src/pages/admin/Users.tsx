@@ -8,6 +8,7 @@ import { fmtDateTime } from '../../lib/format';
 import { DataTable } from '../../components/DataTable';
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, Field, IconButton, Input, Modal, PageHeader, Pagination, SearchInput, Select, Tabs, useToast } from '../../components/ui';
 import { t } from '../../i18n';
+import { roleLabel } from '../../lib/labels';
 
 function UserForm({ user, roles, onClose }: { user: any | null; roles: any[]; onClose: () => void }) {
   const qc = useQueryClient();
@@ -51,7 +52,7 @@ function ResetPassword({ user, onClose }: { user: any; onClose: () => void }) {
   const [pw, setPw] = useState('');
   const m = useMutation({ mutationFn: () => api.post(`/admin/users/${user.id}/reset-password`, { password: pw }), onSuccess: () => { toast.success(t('users.temporaryPasswordSetThe')); onClose(); }, onError: toast.error });
   return (
-    <Modal open onClose={onClose} title={`Reset password · ${user.fullName}`} size="sm" footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button><Button loading={m.isPending} onClick={() => m.mutate()}>{t('users.setPassword')}</Button></>}>
+    <Modal open onClose={onClose} title={`${t('users.resetPassword')} · ${user.fullName}`} size="sm" footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button><Button loading={m.isPending} onClick={() => m.mutate()}>{t('users.setPassword')}</Button></>}>
       <Field label={t('users.temporaryPassword')} hint={t('users.shareItSecurelyThe')}><Input value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
     </Modal>
   );
@@ -86,7 +87,7 @@ function RolesMatrix({ data }: { data: any }) {
         </ul>
       </Card>
       <Card>
-        <CardHeader title={`${role.name} permissions`} subtitle={role.description} actions={can('roles.manage') && <Button size="sm" loading={m.isPending} onClick={() => m.mutate()}>{t('common.saveChanges')}</Button>} />
+        <CardHeader title={t('fix.rolePermissions', { role: roleLabel(role.code) })} subtitle={role.description} actions={can('roles.manage') && <Button size="sm" loading={m.isPending} onClick={() => m.mutate()}>{t('common.saveChanges')}</Button>} />
         {!can('roles.manage') && <Alert tone="info" className="m-4">{t('users.onlyASuperAdministrator')}</Alert>}
         <div className="grid gap-5 p-4 md:grid-cols-2">
           {data.modules.map((mod: any) => (

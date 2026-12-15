@@ -1354,5 +1354,32 @@
   },
   "chart": {
     "total": "byose"
+  },
+  "fix": {
+    "planDelivery": "Tegura igezwa · {label}",
+    "planDeliveryDesc": "Amahagarara {stops} · umutwaro wose {load}. Ubushobozi ni umupaka ntarengwa; imodoka zihari gusa ni zo zitoranywa.",
+    "rolePermissions": "Uburenganzira bwa {role}",
+    "customerRegistered": "{name} yanditswe",
+    "orderCreated": "Komande {n} yakozwe",
+    "routingOsrm": "Inzira z’imihanda: OSRM",
+    "routingNone": "Inzira z’imihanda: ntibyashyizweho (ikigereranyo cy’umurongo ugororotse)",
+    "customerSince": "Umukiriya ({type}) kuva {date}",
+    "deliveryLocations": "Aho bigezwa ({n})",
+    "groupRef": "Itsinda {ref}",
+    "roadRouting": "inzira z’imihanda",
+    "straightLine": "ikigereranyo cy’umurongo ugororotse",
+    "duration": "amasaha {h} iminota {m}",
+    "locationShared": "Aho umushoferi ari hasangijwe {time}",
+    "deliveredTo": "Byagejejwe {time} kwa {name}",
+    "failedAt": "Byanze {time} — {reason}",
+    "cancelRef": "Guhagarika {ref}?",
+    "removeStopN": "Gukuraho ihagarara {n}?",
+    "manual": "Byakozwe n’intoki",
+    "created": "byakozwe {date}",
+    "forDate": "bya {date}",
+    "removeRef": "Gukuraho {ref}?",
+    "dissolveRef": "Gusesa {ref}?",
+    "noGroups": "Nta matsinda ahari",
+    "tripsBehind": "Ingendo {n} zatinze"
   }
 }

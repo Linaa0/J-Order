@@ -1354,5 +1354,32 @@
   },
   "chart": {
     "total": "total"
+  },
+  "fix": {
+    "planDelivery": "Planifier la livraison · {label}",
+    "planDeliveryDesc": "{stops} arrêt(s) · charge totale {load}. La capacité est une limite stricte ; seuls les camions disponibles sont proposés.",
+    "rolePermissions": "Permissions : {role}",
+    "customerRegistered": "{name} inscrit",
+    "orderCreated": "Commande {n} créée",
+    "routingOsrm": "Itinéraires routiers : OSRM",
+    "routingNone": "Itinéraires routiers : non configurés (estimations à vol d’oiseau)",
+    "customerSince": "Client ({type}) depuis le {date}",
+    "deliveryLocations": "Lieux de livraison ({n})",
+    "groupRef": "Groupe {ref}",
+    "roadRouting": "itinéraire routier",
+    "straightLine": "estimation à vol d’oiseau",
+    "duration": "{h} h {m} min",
+    "locationShared": "Position du chauffeur partagée {time}",
+    "deliveredTo": "Livré à {time} à {name}",
+    "failedAt": "Échec à {time} — {reason}",
+    "cancelRef": "Annuler {ref} ?",
+    "removeStopN": "Retirer l’arrêt {n} ?",
+    "manual": "Créé manuellement",
+    "created": "créé le {date}",
+    "forDate": "pour le {date}",
+    "removeRef": "Retirer {ref} ?",
+    "dissolveRef": "Dissoudre {ref} ?",
+    "noGroups": "Aucun groupe ici",
+    "tripsBehind": "{n} tournée(s) en retard"
   }
 }

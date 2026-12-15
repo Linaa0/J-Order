@@ -34,7 +34,7 @@ export default function CustomerDetail() {
       <PageHeader
         back={<Link to="/admin/customers" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" /> {t('admin.nav.customers')}</Link>}
         title={<span className="flex flex-wrap items-center gap-2">{c.displayName} {c.verificationStatus === 'VERIFIED' ? <Badge tone="green">{t('enum.verification.VERIFIED')}</Badge> : <Badge tone="amber">{t('enum.verification.UNVERIFIED')}</Badge>} {c.accountStatus !== 'ACTIVE' && <Badge tone="red">{t('cust.suspended')}</Badge>}</span>}
-        subtitle={`${c.customerType === 'BUSINESS' ? t('enum.customerType.BUSINESS') : t('enum.customerType.INDIVIDUAL')} customer since ${fmtDateTime(c.createdAt)}`}
+        subtitle={t('fix.customerSince', { type: c.customerType === 'BUSINESS' ? t('enum.customerType.BUSINESS') : t('enum.customerType.INDIVIDUAL'), date: fmtDateTime(c.createdAt) })}
         actions={
           can('customers.manage') && (
             <>
@@ -74,7 +74,7 @@ export default function CustomerDetail() {
           )}
         </Card>
         <Card className="overflow-hidden lg:col-span-2">
-          <CardHeader title={`Delivery locations (${addresses.length})`} />
+          <CardHeader title={t('fix.deliveryLocations', { n: addresses.length })} />
           {addresses.length > 0 && <MapView className="h-56" markers={addresses.map((a: any) => ({ id: a.id, lat: Number(a.latitude), lng: Number(a.longitude), color: '#e8591a', tooltip: a.label }))} />}
           <ul className="divide-y divide-ink-100">
             {addresses.map((a: any) => (
