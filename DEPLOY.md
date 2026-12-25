@@ -2,6 +2,32 @@
 
 This guide puts Jibu Gas One on the internet at an address like `https://orders.yourcompany.rw`, with a PostgreSQL database, automatic HTTPS and daily backups. Allow about an hour. You need someone comfortable typing commands on a Linux server.
 
+There are two ways to run it:
+
+- **Vercel** (simplest, no server to look after): see [Option A: Vercel](#option-a-vercel) just below.
+- **Your own Linux server**: follow the numbered steps from [What you need first](#what-you-need-first).
+
+## Option A: Vercel
+
+The repository is ready for Vercel (`vercel.json`, `api/index.mjs`, `scripts/vercel-build.mjs`). The API runs as one serverless function, uploaded images are kept in the database, and housekeeping runs once a day from Vercel Cron.
+
+1. In Vercel, **Add New → Project** and import the GitHub repository. Leave the build settings as they are; `vercel.json` sets them. Node.js 22 is used (`package.json` → `engines`).
+2. **Storage → Create Database → Postgres** (for example Neon) and connect it to the project. This adds `DATABASE_URL` / `POSTGRES_URL` for you.
+3. **Settings → Environment Variables**, add:
+
+| Variable | Value |
+|---|---|
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | The first administrator's sign-in (password of 10+ characters). Used once. |
+| `CRON_SECRET` | Any long random text. Protects the daily housekeeping job. |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional: WhatsApp Business Platform, to send sign-up and reset codes on WhatsApp. Needs an approved "Authentication" template (`WHATSAPP_OTP_TEMPLATE`, default `verification_code`). |
+| `AT_API_KEY`, `AT_USERNAME` (+ `AT_SENDER_ID`) | Optional: Africa's Talking SMS for codes and order updates. Used when WhatsApp is not set up or fails. |
+| `SMTP_URL`, `EMAIL_FROM` | Optional: e-mail sending. |
+
+4. **Deploy.** The build compiles the app and brings the database up to date (migrations and roles). If the database was connected after the first build, redeploy once.
+5. Sign in with the bootstrap administrator, change the password, then follow [5. First sign-in and setup](#5-first-sign-in-and-setup).
+
+Phone codes at sign-up turn on by themselves as soon as WhatsApp or SMS is configured (`PHONE_VERIFICATION=auto`); until then customers sign up without a code. Upgrading a database made by an earlier version is automatic: migrations only add or convert, and old driver/dispatch tables are removed.
+
 ## What you need first
 
 | Item | Notes |
@@ -50,14 +76,13 @@ Open `https://YOUR-DOMAIN`. The HTTPS certificate is issued automatically on fir
    - Settings → Company: phone, e-mail, address, TIN.
    - Settings → Branding: upload the official logo, set colours.
    - Settings → Branches: add the depot (pin it on the map) and mark it default.
-   - Products: create each cylinder size with its **real price** and **actual delivery weight** (full cylinder weight, used for truck loading).
+   - Products: create each cylinder size with its **real price** and **actual delivery weight** (full cylinder weight, used to choose the delivery way).
    - Inventory → Receive stock: record opening stock.
-   - Fleet: register each truck (2 t / 3.5 t / 4.5 t) with its plate number.
-   - Drivers: create each driver account (they change their password at first sign-in).
+   - Settings → Delivery ways: check the three ways and their minimum and maximum loads.
    - Settings → Payment methods: write the MoMo merchant code / bank account in the instructions.
-   - Users & roles: create accounts for order staff, dispatchers, finance and inventory staff.
-   - Settings → Hours & scheduling, Delivery fees, Dispatch & grouping: adjust to company policy.
-4. Place one test order end to end (order → approve → pay → group → truck → driver delivers), then cancel/refund it or note it, before announcing the service.
+   - Users & roles: create accounts for the Sales Officers, Finance Officer and Storekeeper.
+   - Settings → Hours & scheduling and Delivery fees: adjust to company policy.
+4. Place one test order end to end (order → Sales accepts → Finance confirms payment → Store hands over → customer confirms), then cancel/refund it or note it, before announcing the service.
 
 > Never load the development sample data on the live server — `db:seed:dev` refuses to run in production.
 
@@ -101,6 +126,6 @@ docker compose up -d --build           # database migrations run automatically o
 - [ ] HTTPS works and `http://` redirects (Caddy does this automatically).
 - [ ] `.env` is readable only by administrators (`chmod 600 .env`) and never committed to git.
 - [ ] Each staff member has their own account — no shared logins (the audit log depends on it).
-- [ ] Drivers' phones have a screen lock.
+- [ ] Staff phones and computers have a screen lock.
 - [ ] Backups are copied off the server and a restore has been tested.
 - [ ] Server updates: `apt update && apt upgrade` monthly; `docker compose pull && docker compose up -d --build` for base images.

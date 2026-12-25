@@ -1,68 +1,74 @@
 # Jibu Gas One — staff user guide
 
-Everyone signs in at the same address with their own e-mail and password. What you see depends on your role.
+Everyone signs in at the same address with their own e-mail or phone number and password. You land on **Home**, which shows how many orders are waiting at each step, and your own list of things to do. The red numbers in the menu are orders waiting for you.
 
-## Order management staff
+Every order goes through the same five steps:
 
-**Daily routine**
-1. **Orders → “Needs review”** tab. Open each new order.
-2. Check the customer (name, TIN, purchase code). New customers show *Unverified* — open the customer and **Mark verified** once checked.
-3. **Approve** (reserves the cylinders from stock) or **Reject** with a reason the customer will see.
-4. When preparation starts: **Start preparation**. When cylinders are loaded-ready: **Ready for dispatch**.
-   - Mobile Money / bank orders can only become *Ready for dispatch* once payment is verified.
-   - Cash-on-delivery orders can be dispatched unpaid; the driver records the cash.
+**Order placed → Sales accepts and plans the trip → Finance confirms payment → Store hands the trip to a driver → Customer confirms receipt**
 
-**Phone or walk-in orders:** Orders → **New order** → search the customer (or **Register new customer** — e-mail is optional) → choose or pin the delivery location → quantities → date/time → payment method → **Create order**. It then follows the same approval steps.
+**Language.** The globe button at the top of every screen switches between English, Kinyarwanda, French and Kiswahili. The choice is saved on your account, and your notifications arrive in that language.
 
-**Internal notes** on an order are visible to staff only.
+**WhatsApp.** Every order page has a green **Message the customer on WhatsApp** button. It opens WhatsApp with the order's current status already written; check it and press send.
 
-## Finance
+## Sales Officer — Sales desk
 
-- **Payments → Payment records → status “Pending verification”**: check each reference against the MoMo / bank statement, then **Verify** or **Reject** (reason shown to the customer).
-- To record money received directly (e.g. at the office): open the order → **Record payment**. Each provider reference can only be used once.
-- **Outstanding balances** tab lists every order still owing money, oldest first.
-- **Refunds** are recorded on verified payments of cancelled / rejected / failed orders.
-- Cash collected by drivers arrives as *Pending verification* — verify it when the driver hands the cash in.
+**New orders** (oldest first)
+1. Read the order: customer, products, weight, address and district.
+2. Check **Kigali** or **Outside Kigali**. The app sets it from the district; change it if the address says otherwise.
+3. Pick the delivery way. The app marks the **Suggested** one.
+   - First Cycle: Kigali, 100–500 kg per trip.
+   - First Truck: outside Kigali, 2–3.5 t.
+   - Second Truck: outside Kigali, 3.5–7 t.
+4. Press **Accept order**. The stock is held, and Finance is asked to confirm payment if the customer hasn't paid yet.
+5. If the order can't be served, **Cancel order** with a reason the customer will see.
 
-## Dispatchers
+You can still change the delivery way on the order page while the order is waiting for payment or at the store.
 
-Open the **Dispatch board** each morning.
-- **Suggested**: groups of nearby orders that fit one truck. Click one to see the stops on the map, the proposed order of stops and the recommended truck. **Confirm this group** if it makes sense.
-- **Unassigned**: tick orders to make your own group, or **Plan single** for one order alone.
-- **Need truck**: confirmed groups → **Assign truck & driver**. The smallest truck that fits is recommended; trucks that are full, booked or in maintenance cannot be chosen. Pick an available driver, the date and departure time.
-- **Trips**: progress of each trip, delays, and **Assign driver** for trips waiting for one.
-- **Grouped deliveries** page: split, merge, remove orders or dissolve groups (only before a truck is assigned — to change a planned trip, cancel the trip from its page first).
-- Driver problems appear under **Open issues**; resolve them from the trip page.
+**Plan trips** — decide which orders leave together.
+- Orders are grouped by delivery way. Tick the orders that should go together; the bar shows the load against the minimum and maximum.
+- Press **Plan a trip**. You can plan orders that aren't paid yet: the store sends the trip once all of them are paid.
+- Below the minimum (e.g. under 100 kg on First Cycle), the app asks you to confirm "send below the minimum". It is recorded as a special case.
+- Above the maximum, the trip is recorded as several trips: the driver comes back for the rest.
+- On a planned trip you can **Take out** an order, **Add selected** orders, or **Cancel trip**. Cancelling an order or changing its delivery way takes it out of its trip automatically.
 
-## Drivers (phone)
+**Problems** — when a customer reports a problem, it appears here.
+- Call the customer, then choose **Problem sorted** (closes it) or **Deliver again** (it goes back to Plan trips so you can put it on a new trip). Tick "the driver brought the cylinders back" only if the gas came back.
+- Write what was done. The customer sees it.
 
-1. Open the app address on the phone and **Add to home screen** — it then opens like an app.
-2. **My trips** → open today's trip → **Start trip**.
-3. For each stop (in order): **Navigate** (opens Google Maps), **Call** the customer if needed, **I've arrived**.
-4. **Delivered**: enter who received it, tick the confirmation, optional signature/photo, enter cash collected if any → **Save delivery**.
-5. **Failed**: choose the reason (customer absent, wrong address…) → the office is alerted and will reschedule.
-6. No network? Keep working — updates are saved on the phone and sent automatically when signal returns (an orange banner shows how many are waiting).
-7. Optional: **Share my location** lets dispatch see the truck on the map during the trip.
-8. **Report problem** for breakdowns, road blocks or safety issues.
+**On the way** — if a customer phones to say the gas arrived, press **Customer says received**. If they call about a problem, press **Record a problem**.
 
-## Inventory managers
+**Phone or walk-in orders:** **Order for a customer** → find or register the customer → delivery point → products → time → payment method → **Create order**. Then accept it like any other order.
 
-- **Inventory → Receive stock** for every delivery from the supplier (with the delivery note reference).
-- **Adjust** for damaged / lost cylinders or count corrections (reason required). Stock can never drop below what approved orders have reserved.
-- *Physical* = in the depot · *Reserved* = promised to approved orders · *Available* = what customers can still order.
-- Low-stock alerts appear in notifications.
-- **Products**: prices and weights. Changing a price only affects new orders.
+## Finance Officer — Finance
 
-## Managers / administrators
+The list shows every accepted order that isn't fully paid. Orders where the customer has declared a payment come first.
+1. Check the amount and reference against your Mobile Money or bank statement.
+2. Press **Confirm**, or **Reject** with a reason the customer will see.
+3. If money arrived but the customer didn't declare it, press **Record a payment received**.
 
-- **Overview** and **Reports & analytics**: KPIs, trends, exports to Excel/PDF for any period.
-- **Audit log**: who approved, verified, grouped, assigned and delivered — searchable by order number.
-- **Users & roles**: create staff accounts, suspend leavers, reset passwords, adjust what each role may do.
-- **Settings**: company details, branding, truck capacities, grouping distance, fees, hours, payment instructions, message templates.
+When the full amount is confirmed, the order moves to the store by itself.
 
-## Customers (for your customer-support team)
+## Storekeeper — Store
 
-- Customers register at the website, pin their location, order, choose a delivery window and track the order step by step.
-- They pay by the method chosen and type in the transaction reference; finance verifies it.
-- Invoices/receipts are downloadable from each order (these are commercial documents, not EBM tax invoices).
-- Forgotten password: “Forgot password?” on the sign-in page (requires e-mail sending to be configured on the server).
+**Trips to hand over** shows the trips Sales planned. Trips where every order is paid come first, with a **Hand over** button. Trips still waiting for payment are listed below.
+1. Load the orders of the trip.
+2. Press **Hand over**, then enter the driver's name and phone (or tap a recent driver) and the plate.
+3. Press **Confirm handover**. The stock leaves the store and each customer gets the driver's name and phone.
+
+If a trip says "Below minimum" or "2 trips", that is Sales' decision: just hand it over.
+
+**Handed over** lists past trips. Use **Edit driver** to fix a wrong name or phone.
+
+Storekeepers also manage **Products** and **Stock**.
+
+## Administrator
+
+- **Users & roles**: create accounts for Sales, Finance and the Store. People change their password at first sign-in.
+- **Settings → Delivery ways**: names, Kigali/outside, minimum and maximum per trip, on/off.
+- **Settings → Payment methods**: put your MoMo merchant code and bank account in the instructions customers see.
+- **Reports**: orders placed, sent out and received; loads by delivery way; problems; payments. Export to Excel or PDF.
+- **Audit log**: who did what and when.
+
+## Customers
+
+Customers sign up with their phone number (when WhatsApp or SMS is set up, they confirm it with a 6-digit code), order from the website, pay, and tap **I have paid** to send the transaction reference. Right after ordering they can tap **Send on WhatsApp** to send the order to the company's WhatsApp number (Settings → Company details); staff then see on the order that it was sent. When the gas leaves the store they see the driver's name and a **Call** button. When it arrives they tap **I received my gas**, or **Report a problem**, up to 7 days after receipt.

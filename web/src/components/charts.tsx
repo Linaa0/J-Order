@@ -1,17 +1,17 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { t } from '../i18n';
+import { t } from '../lib/i18n';
 
 /** Shared chart styling — one restrained palette across the product. */
 export const CHART = {
-  primary: '#0b6bcb',
-  accent: '#e8591a',
+  primary: '#005499',
+  accent: '#e2231a',
   green: '#16a34a',
   red: '#dc2626',
   amber: '#d97706',
   violet: '#7c3aed',
-  grid: '#eceef2',
-  axis: '#8a93a3',
-  series: ['#0b6bcb', '#e8591a', '#16a34a', '#7c3aed', '#d97706', '#0891b2', '#db2777'],
+  grid: '#e8eef5',
+  axis: '#8798ac',
+  series: ['#005499', '#46aae3', '#16a34a', '#d97706', '#e2231a', '#7c3aed', '#0891b2'],
 };
 
 const axisProps = { tick: { fill: CHART.axis, fontSize: 11 }, tickLine: false, axisLine: false } as const;
@@ -51,9 +51,9 @@ export function TrendChart({ data, series, height = 240, money = [], area = true
         <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
         {series.map((s) =>
           area ? (
-            <Area key={s.key} yAxisId={s.axis ?? 'left'} type="monotone" dataKey={s.key} name={s.name} stroke={s.color} fill={s.color} fillOpacity={0.08} strokeWidth={2} dot={false} />
+            <Area key={s.key} yAxisId={s.axis ?? 'left'} type="monotone" dataKey={s.key} name={t(s.name)} stroke={s.color} fill={s.color} fillOpacity={0.08} strokeWidth={2} dot={false} />
           ) : (
-            <Line key={s.key} yAxisId={s.axis ?? 'left'} type="monotone" dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} dot={false} />
+            <Line key={s.key} yAxisId={s.axis ?? 'left'} type="monotone" dataKey={s.key} name={t(s.name)} stroke={s.color} strokeWidth={2} dot={false} />
           ),
         )}
       </Chart>
@@ -80,7 +80,7 @@ export function BarsChart({ data, x, series, height = 240, money = [], horizonta
         <Tooltip content={<TooltipBox money={money} />} cursor={{ fill: '#f6f7f9' }} />
         {series.length > 1 && <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />}
         {series.map((s) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={stacked ? 0 : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={36} stackId={stacked ? 'a' : undefined} />
+          <Bar key={s.key} dataKey={s.key} name={t(s.name)} fill={s.color} radius={stacked ? 0 : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={36} stackId={stacked ? 'a' : undefined} />
         ))}
       </BarChart>
     </ResponsiveContainer>
@@ -104,14 +104,14 @@ export function DonutChart({ data, height = 200, colors = CHART.series }: { data
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
         <div className="text-center">
           <p className="tabular text-xl font-semibold">{total.toLocaleString()}</p>
-          <p className="text-[11px] text-ink-500">{t('chart.total')}</p>
+          <p className="text-[11px] text-ink-500">{t('total')}</p>
         </div>
       </div>
       <ul className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
         {data.map((d, i) => (
           <li key={d.name} className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ background: colors[i % colors.length] }} />
-            <span className="text-ink-600">{d.name}</span>
+            <span className="text-ink-600">{t(d.name)}</span>
             <span className="tabular font-medium">{d.value.toLocaleString()}</span>
           </li>
         ))}

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { ALL_PERMISSIONS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENTS, PAYMENT_METHOD_KINDS, PERMISSION_MODULES, type SettingsKey } from '@jgo/shared';
+import { ALL_PERMISSIONS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENTS, PAYMENT_METHOD_KINDS, PERMISSION_MODULES, STAFF_ROLES, type RoleCode, type SettingsKey } from '@jgo/shared';
 import { getDb } from '../../db/client';
 import {
   auditLogs,
@@ -72,7 +72,7 @@ async function assertAssignableRole(roleId: number) {
   const [r] = await getDb().select().from(roles).where(eq(roles.id, roleId));
   if (!r) throw badRequest('Unknown role.');
   if (r.code === 'CUSTOMER') throw badRequest('Customer accounts are created through customer registration.');
-  if (r.code === 'DRIVER') throw badRequest('Create drivers from Fleet → Drivers so their licence details are captured.');
+  if (!STAFF_ROLES.includes(r.code as RoleCode)) throw badRequest('Choose one of the staff roles: Administrator, Sales Officer, Finance Officer or Storekeeper.');
   return r;
 }
 
@@ -102,7 +102,7 @@ adminRouter.put('/users/:id', requirePermission('users.manage'), async (req, res
   await withTx(async (tx) => {
     const [before] = await tx.select({ u: users, roleCode: roles.code }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, id));
     if (!before) throw notFound('User');
-    if (before.roleCode === 'CUSTOMER' || before.roleCode === 'DRIVER') throw badRequest('Edit customers and drivers from their own screens.');
+    if (before.roleCode === 'CUSTOMER') throw badRequest('Edit customers from the Customers screen.');
     if ((before.roleCode === 'SUPER_ADMIN' || role.code === 'SUPER_ADMIN') && a.user.roleCode !== 'SUPER_ADMIN') throw forbidden();
     if (id === a.user.id && (input.status !== 'ACTIVE' || role.id !== before.u.roleId)) throw badRequest('You cannot suspend yourself or change your own role.');
     // Never leave the platform without an active Super Administrator.
@@ -147,7 +147,8 @@ adminRouter.post('/users/:id/reset-password', requirePermission('users.manage'),
 
 adminRouter.get('/roles', requirePermission('users.manage'), async (_req, res) => {
   const db = getDb();
-  const r = await db.select().from(roles).orderBy(asc(roles.id));
+  // Only the roles this company uses (the old dispatcher / driver roles are hidden).
+  const r = (await db.select().from(roles).orderBy(asc(roles.id))).filter((x) => [...STAFF_ROLES, 'CUSTOMER'].includes(x.code as RoleCode));
   const rp = await db.select({ roleId: rolePermissions.roleId, code: permissions.code }).from(rolePermissions).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId));
   const counts = await db.select({ roleId: users.roleId, n: sql<number>`count(*)::int` }).from(users).groupBy(users.roleId);
   res.json({
@@ -185,7 +186,7 @@ adminRouter.put('/roles/:id/permissions', requirePermission('roles.manage'), asy
 /* --------------------------------------------------------------- settings */
 
 adminRouter.get('/settings', requirePermission('settings.manage'), async (_req, res) => {
-  res.json({ settings: await getSettings(), routingProvider: config.ROUTING_PROVIDER, channels: { sms: config.SMS_PROVIDER, email: config.EMAIL_PROVIDER, whatsapp: config.WHATSAPP_PROVIDER } });
+  res.json({ settings: await getSettings(), channels: { sms: config.SMS_PROVIDER, email: config.EMAIL_PROVIDER, whatsapp: config.WHATSAPP_PROVIDER } });
 });
 
 adminRouter.put('/settings/:key', requirePermission('settings.manage'), async (req, res) => {
@@ -351,6 +352,34 @@ adminRouter.get('/audit-logs', requirePermission('audit.view'), async (req, res)
   res.json({ total: Number(n), page: p.page, pageSize: p.pageSize, rows: rows.map((r) => ({ ...r.a, actor: r.actor })) });
 });
 
+/* ---------------------------------------------------------- task counts */
+
+/** How many orders are waiting at each step — drives the badges and "Your tasks". */
+adminRouter.get('/task-counts', async (_req, res) => {
+  const r = ((await getDb().execute(sql`
+    select
+      count(*) filter (where status = 'NEW')::int as sales,
+      count(*) filter (where status = 'AWAITING_PAYMENT')::int as finance,
+      count(*) filter (where status in ('AWAITING_PAYMENT','READY_AT_STORE') and handover_id is null)::int as to_plan,
+      (select count(*) from handovers h where h.status = 'PLANNED' and h.order_count > 0
+        and not exists (select 1 from orders o where o.handover_id = h.id and not (o.status = 'READY_AT_STORE' and o.payment_status = 'PAID')))::int as store,
+      (select count(*) from handovers h where h.status = 'PLANNED')::int as planned_trips,
+      count(*) filter (where status = 'ON_THE_WAY')::int as on_the_way,
+      count(*) filter (where status = 'PROBLEM_REPORTED')::int as problems,
+      (select count(*) from payments where status = 'PENDING_VERIFICATION')::int as payments_to_check
+    from orders`)) as unknown as { rows: Record<string, number>[] }).rows[0];
+  res.json({
+    sales: Number(r.sales),
+    finance: Number(r.finance),
+    toPlan: Number(r.to_plan),
+    store: Number(r.store),
+    plannedTrips: Number(r.planned_trips),
+    onTheWay: Number(r.on_the_way),
+    problems: Number(r.problems),
+    paymentsToCheck: Number(r.payments_to_check),
+  });
+});
+
 /* ------------------------------------------------------- go-live checklist */
 
 /** What still has to be configured before the company can operate on the platform. */
@@ -358,29 +387,28 @@ adminRouter.get('/setup-status', requirePermission('settings.manage'), async (_r
   const db = getDb();
   const s = await getSettings();
   const one = async (q: ReturnType<typeof sql>) => Number(((await db.execute(q)) as unknown as { rows: { n: number }[] }).rows[0].n);
-  const [depots, products, priced, stocked, trucksN, driversN, staff, methodsNoInfo, sample] = await Promise.all([
-    one(sql`select count(*)::int as n from branches where active and is_default`),
+  const roleCount = (code: string) => one(sql`select count(*)::int as n from users u join roles r on r.id = u.role_id where r.code = ${code} and u.status = 'ACTIVE'`);
+  const [products, priced, stocked, sales, finance, store, methodsNoInfo, sample] = await Promise.all([
     one(sql`select count(*)::int as n from products where status = 'ACTIVE'`),
     one(sql`select count(*)::int as n from products where status = 'ACTIVE' and unit_price > 0`),
     one(sql`select count(*)::int as n from inventory i join products p on p.id = i.product_id where p.status = 'ACTIVE' and i.physical_qty > 0`),
-    one(sql`select count(*)::int as n from trucks where operational_status = 'ACTIVE'`),
-    one(sql`select count(*)::int as n from drivers d join users u on u.id = d.user_id where u.status = 'ACTIVE'`),
-    one(sql`select count(*)::int as n from users u join roles r on r.id = u.role_id where r.is_staff and r.code <> 'SUPER_ADMIN' and u.status = 'ACTIVE'`),
+    roleCount('ORDER_MANAGER'),
+    roleCount('FINANCE_OFFICER'),
+    roleCount('INVENTORY_MANAGER'),
     one(sql`select count(*)::int as n from payment_methods where active and not pay_on_delivery and coalesce(trim(instructions), '') = ''`),
     one(sql`select count(*)::int as n from products where description like 'DEV SAMPLE%' or sku like 'SMP-%'`),
   ]);
   const items = [
     { key: 'company', label: 'Company contact details', done: !!(s.company.phone && s.company.email), href: '/admin/settings', hint: 'Phone and e-mail shown to customers and on invoices.' },
     { key: 'branding', label: 'Logo and brand colours', done: !!s.branding.logoPath, href: '/admin/settings', hint: 'Upload the official logo.' },
-    { key: 'depot', label: 'Default depot (where trucks start)', done: depots > 0, href: '/admin/settings', hint: 'Settings → Branches. Required before trips can be planned.' },
-    { key: 'products', label: 'Products with real prices and delivery weights', done: products > 0 && priced === products, href: '/admin/products', hint: 'Delivery weight drives truck loading.' },
+    { key: 'products', label: 'Products with real prices and delivery weights', done: products > 0 && priced === products, href: '/admin/products', hint: 'Delivery weight decides which delivery way and how many trips.' },
     { key: 'stock', label: 'Opening stock recorded', done: stocked > 0, href: '/admin/inventory', hint: 'Customers can only order what is in stock.' },
-    { key: 'trucks', label: 'Trucks registered', done: trucksN > 0, href: '/admin/fleet' },
-    { key: 'drivers', label: 'Driver accounts created', done: driversN > 0, href: '/admin/drivers' },
     { key: 'payments', label: 'Payment instructions (merchant code / bank account)', done: methodsNoInfo === 0, href: '/admin/settings', hint: 'Settings → Payment methods.' },
-    { key: 'staff', label: 'Staff accounts for the team', done: staff > 0, href: '/admin/users' },
-    { key: 'phoneCodes', label: 'Phone codes for sign-up and password reset (WhatsApp or SMS)', done: codeChannels().length > 0, hint: 'Add WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business Platform) or AT_API_KEY + AT_USERNAME (Africa\'s Talking SMS) to the hosting environment variables. Until then, new customers sign up without a code.' },
-    { key: 'email', label: 'E-mail sending (password resets, notifications)', done: emailConfigured(), hint: 'Add SMTP_URL and EMAIL_FROM to the hosting environment variables (optional when customers use phone numbers).' },
+    { key: 'sales', label: 'Sales Officer account', done: sales > 0, href: '/admin/users', hint: 'Receives new orders and chooses the delivery way.' },
+    { key: 'finance', label: 'Finance Officer account', done: finance > 0, href: '/admin/users', hint: 'Confirms payments.' },
+    { key: 'store', label: 'Storekeeper account', done: store > 0, href: '/admin/users', hint: 'Hands the trips Sales planned to the drivers.' },
+    { key: 'phoneCodes', label: 'Phone codes for sign-up and password reset (WhatsApp or SMS)', done: codeChannels().length > 0, hint: 'Add WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID (WhatsApp Business) or AT_API_KEY and AT_USERNAME (Africa\'s Talking SMS) to the hosting settings. Until then, customers sign up without a code.' },
+    { key: 'email', label: 'E-mail sending (password resets, notifications)', done: emailConfigured(), hint: 'Set EMAIL_PROVIDER=smtp, SMTP_URL and EMAIL_FROM on the server.' },
   ];
   res.json({ items, ready: items.every((i) => i.done), sampleDataPresent: sample > 0, production: config.NODE_ENV === 'production' });
 });

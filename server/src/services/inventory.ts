@@ -55,10 +55,17 @@ export async function assertAvailable(tx: Executor, lines: { productId: number; 
   }
 }
 
-/** Reserves stock for every line of an order (on approval). Idempotent per order item. */
+/**
+ * Sets stock aside for every line of an order (when Sales accepts it, or when
+ * an order is delivered again). Lines that already hold an active reservation
+ * are skipped, so calling it twice is harmless.
+ */
 export async function reserveForOrder(tx: Executor, orderId: number) {
   const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-  const existing = await tx.select({ orderItemId: stockReservations.orderItemId }).from(stockReservations).where(eq(stockReservations.orderId, orderId));
+  const existing = await tx
+    .select({ orderItemId: stockReservations.orderItemId })
+    .from(stockReservations)
+    .where(and(eq(stockReservations.orderId, orderId), eq(stockReservations.status, 'ACTIVE')));
   const done = new Set(existing.map((e) => e.orderItemId));
   const todo = items.filter((i) => !done.has(i.id));
   const inv = await lockInventory(tx, todo.map((i) => i.productId));
@@ -69,7 +76,7 @@ export async function reserveForOrder(tx: Executor, orderId: number) {
       short.push(`${item.productName} (needs ${item.quantity}, available ${Math.max(0, row.physicalQty - row.reservedQty)})`);
     }
   }
-  if (short.length) throw unprocessable(`Cannot approve: insufficient stock for ${short.join(', ')}.`, 'INSUFFICIENT_STOCK');
+  if (short.length) throw unprocessable(`Not enough stock in the store for ${short.join(', ')}. Record the incoming stock first.`, 'INSUFFICIENT_STOCK');
   for (const item of todo) {
     const row = inv.get(item.productId)!;
     const before = row.physicalQty - row.reservedQty;
@@ -101,9 +108,10 @@ export async function releaseForOrder(tx: Executor, orderId: number) {
 }
 
 /**
- * Converts reservations into an outgoing DELIVERY movement when an order is
- * delivered. Physical and reserved stock both decrease. The partial unique
- * index on inventory_movements guarantees a line is never deducted twice.
+ * Takes an order's reserved stock out of the store when the storekeeper hands
+ * it to a driver. Physical and reserved stock both decrease. The partial
+ * unique index on inventory_movements guarantees a reservation is never
+ * deducted twice.
  */
 export async function consumeForOrder(tx: Executor, orderId: number, actorId: number | null, deliveryRef: string) {
   const active = await tx
@@ -132,12 +140,36 @@ export async function consumeForOrder(tx: Executor, orderId: number, actorId: nu
       movementType: 'DELIVERY',
       quantityDelta: -r.quantity,
       balanceAfter: row.physicalQty,
-      referenceType: 'ORDER_ITEM',
-      referenceId: r.orderItemId,
-      reason: `Delivered on ${deliveryRef}`,
+      referenceType: 'STOCK_RESERVATION',
+      referenceId: r.id,
+      reason: `Handed to driver (${deliveryRef})`,
       actorId,
     });
     await tx.update(stockReservations).set({ status: 'CONSUMED', consumedAt: new Date() }).where(eq(stockReservations.id, r.id));
+  }
+}
+
+/** Puts an order's cylinders back into stock (they came back from a delivery that went wrong). */
+export async function returnForOrder(tx: Executor, orderId: number, actorId: number | null, reason: string) {
+  const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const inv = await lockInventory(tx, items.map((i) => i.productId));
+  for (const item of items) {
+    const row = inv.get(item.productId)!;
+    row.physicalQty += item.quantity;
+    await tx
+      .update(inventory)
+      .set({ physicalQty: sql`${inventory.physicalQty} + ${item.quantity}`, updatedAt: new Date() })
+      .where(eq(inventory.productId, item.productId));
+    await tx.insert(inventoryMovements).values({
+      productId: item.productId,
+      movementType: 'RETURN',
+      quantityDelta: item.quantity,
+      balanceAfter: row.physicalQty,
+      referenceType: 'ORDER_ITEM',
+      referenceId: item.id,
+      reason,
+      actorId,
+    });
   }
 }
 

@@ -1,0 +1,2 @@
+ALTER TABLE "stock_reservations" DROP CONSTRAINT "stock_reservations_order_item_id_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "stock_reservations_active_item_uq" ON "stock_reservations" USING btree ("order_item_id") WHERE status = 'ACTIVE';

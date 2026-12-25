@@ -3,21 +3,16 @@ import type { Executor } from '../db/client';
 import {
   auditLogs,
   customers,
-  deliveries,
-  deliveryGroupOrders,
-  deliveryGroups,
-  deliveryStatusHistory,
-  deliveryStops,
-  drivers,
+  handovers,
   orderItems,
   orderNotes,
+  orderProblems,
   orderStatusHistory,
   orders,
   paymentMethods,
   paymentTransactions,
   payments,
   stockReservations,
-  trucks,
   users,
 } from '../db/schema';
 import { notFound } from '../lib/errors';
@@ -34,9 +29,9 @@ export interface OrderListFilters {
   q?: string;
   status?: string[];
   paymentStatus?: string[];
-  classification?: 'SINGLE' | 'GROUPED';
+  deliveryWay?: string;
+  deliveryArea?: string;
   productId?: number;
-  deliveryStatus?: string[];
   from?: string;
   to?: string;
   customerId?: number;
@@ -62,76 +57,21 @@ function buildWhere(f: OrderListFilters): SQL | undefined {
   }
   if (f.status?.length) conds.push(inArray(orders.status, f.status as never));
   if (f.paymentStatus?.length) conds.push(inArray(orders.paymentStatus, f.paymentStatus as never));
-  if (f.classification) conds.push(eq(orders.classification, f.classification));
+  if (f.deliveryWay) conds.push(eq(orders.deliveryWay, f.deliveryWay as never));
+  if (f.deliveryArea) conds.push(eq(orders.deliveryArea, f.deliveryArea as never));
   if (f.customerId) conds.push(eq(orders.customerId, f.customerId));
   if (f.productId) conds.push(sql`exists (select 1 from order_items oi where oi.order_id = ${orders.id} and oi.product_id = ${f.productId})`);
-  if (f.deliveryStatus?.length) {
-    conds.push(
-      sql`exists (select 1 from delivery_stops s join deliveries d on d.id = s.delivery_id where s.order_id = ${orders.id} and d.status in (${sql.join(
-        f.deliveryStatus.map((s) => sql`${s}`),
-        sql`, `,
-      )}) and s.id = (select max(s2.id) from delivery_stops s2 where s2.order_id = ${orders.id}))`,
-    );
-  }
   if (f.from) conds.push(gte(orders.createdAt, kigaliDayStartUtc(f.from)));
   if (f.to) conds.push(lt(orders.createdAt, kigaliDayStartUtc(addDays(f.to, 1))));
   return conds.length ? and(...conds) : undefined;
 }
 
-/** Latest delivery assignment per order (group, truck, driver, trip status). */
-async function loadAssignments(tx: Executor, orderIds: number[]) {
-  if (!orderIds.length) return new Map();
-  const stopRows = await tx
-    .select({
-      orderId: deliveryStops.orderId,
-      stopId: deliveryStops.id,
-      stopStatus: deliveryStops.status,
-      sequence: deliveryStops.sequence,
-      plannedArrival: deliveryStops.plannedArrival,
-      deliveryId: deliveries.id,
-      deliveryRef: deliveries.reference,
-      deliveryStatus: deliveries.status,
-      plannedDate: deliveries.plannedDate,
-      truckCode: trucks.code,
-      truckReg: trucks.registrationNumber,
-      driverName: users.fullName,
-      driverPhone: drivers.phone,
-    })
-    .from(deliveryStops)
-    .innerJoin(deliveries, eq(deliveries.id, deliveryStops.deliveryId))
-    .innerJoin(trucks, eq(trucks.id, deliveries.truckId))
-    .leftJoin(drivers, eq(drivers.id, deliveries.driverId))
-    .leftJoin(users, eq(users.id, drivers.userId))
-    .where(inArray(deliveryStops.orderId, orderIds))
-    .orderBy(desc(deliveryStops.id));
-  const groupRows = await tx
-    .select({ orderId: deliveryGroupOrders.orderId, groupId: deliveryGroups.id, reference: deliveryGroups.reference, status: deliveryGroups.status, active: deliveryGroupOrders.active, linkId: deliveryGroupOrders.id })
-    .from(deliveryGroupOrders)
-    .innerJoin(deliveryGroups, eq(deliveryGroups.id, deliveryGroupOrders.groupId))
-    .where(inArray(deliveryGroupOrders.orderId, orderIds))
-    .orderBy(desc(deliveryGroupOrders.id));
-  const map = new Map<number, any>();
-  for (const id of orderIds) {
-    const stop = stopRows.find((s) => s.orderId === id && s.stopStatus !== 'REMOVED') ?? null;
-    const group = groupRows.find((g) => g.orderId === id && g.active) ?? groupRows.find((g) => g.orderId === id && g.status === 'COMPLETED') ?? null;
-    map.set(id, {
-      group: group ? { id: group.groupId, reference: group.reference, status: group.status } : null,
-      delivery: stop
-        ? {
-            id: stop.deliveryId,
-            reference: stop.deliveryRef,
-            status: stop.deliveryStatus,
-            plannedDate: stop.plannedDate,
-            stopStatus: stop.stopStatus,
-            sequence: stop.sequence,
-            plannedArrival: stop.plannedArrival,
-            truck: { code: stop.truckCode, registrationNumber: stop.truckReg },
-            driver: stop.driverName ? { name: stop.driverName, phone: stop.driverPhone } : null,
-          }
-        : null,
-    });
-  }
-  return map;
+/** The handover (driver) for each order that has left the store. */
+async function loadHandovers(tx: Executor, handoverIds: (number | null)[]) {
+  const ids = [...new Set(handoverIds.filter((x): x is number => !!x))];
+  if (!ids.length) return new Map<number, typeof handovers.$inferSelect>();
+  const rows = await tx.select().from(handovers).where(inArray(handovers.id, ids));
+  return new Map(rows.map((h) => [h.id, h]));
 }
 
 export async function listOrders(tx: Executor, f: OrderListFilters, auth?: AuthContext) {
@@ -174,7 +114,7 @@ export async function listOrders(tx: Executor, f: OrderListFilters, auth?: AuthC
         .from(orderItems)
         .where(inArray(orderItems.orderId, ids))
     : [];
-  const assignments = await loadAssignments(tx, ids);
+  const hos = await loadHandovers(tx, rows.map((r) => r.order.handoverId));
   return {
     total: Number(count),
     page: f.page,
@@ -191,7 +131,14 @@ export async function listOrders(tx: Executor, f: OrderListFilters, auth?: AuthC
       payOnDelivery: r.payOnDelivery,
       outstanding: (Number(r.order.total) - Number(r.order.amountPaid)).toFixed(2),
       items: items.filter((it) => it.orderId === r.order.id),
-      ...assignments.get(r.order.id),
+      handover: r.order.handoverId
+        ? (({ id, reference, status, driverName, driverPhone, vehiclePlate, createdAt, handedOverAt }) =>
+            auth && !auth.customerId
+              ? { id, reference, status, driverName, driverPhone, vehiclePlate, createdAt: handedOverAt ?? createdAt }
+              : status === 'HANDED_OVER'
+                ? { id, reference, status, driverName, driverPhone, vehiclePlate, createdAt: handedOverAt }
+                : null)(hos.get(r.order.handoverId)!)
+        : null,
     })),
   };
 }
@@ -221,18 +168,21 @@ export async function getOrderDetail(tx: Executor, orderId: number, auth: AuthCo
     .leftJoin(users, eq(users.id, orderStatusHistory.actorId))
     .where(eq(orderStatusHistory.orderId, orderId))
     .orderBy(asc(orderStatusHistory.id));
-  const assignment = (await loadAssignments(tx, [orderId])).get(orderId);
-
-  // Stop details (for proof of delivery) — latest stop
-  const [stop] = await tx.select().from(deliveryStops).where(eq(deliveryStops.orderId, orderId)).orderBy(desc(deliveryStops.id)).limit(1);
-  const deliveryUpdates = stop
+  const [handover] = row.order.handoverId
     ? await tx
-        .select({ h: deliveryStatusHistory, actor: users.fullName })
-        .from(deliveryStatusHistory)
-        .leftJoin(users, eq(users.id, deliveryStatusHistory.actorId))
-        .where(and(eq(deliveryStatusHistory.deliveryId, stop.deliveryId), or(eq(deliveryStatusHistory.stopId, stop.id), sql`${deliveryStatusHistory.stopId} is null`)))
-        .orderBy(asc(deliveryStatusHistory.id))
+        .select({ h: handovers, by: users.fullName })
+        .from(handovers)
+        .leftJoin(users, eq(users.id, handovers.handedOverById))
+        .where(eq(handovers.id, row.order.handoverId))
     : [];
+  const problemRows = await tx
+    .select({ p: orderProblems, reporter: users.fullName })
+    .from(orderProblems)
+    .innerJoin(users, eq(users.id, orderProblems.reportedById))
+    .where(eq(orderProblems.orderId, orderId))
+    .orderBy(asc(orderProblems.id));
+  const resolverIds = problemRows.map((p) => p.p.resolvedById).filter((x): x is number => !!x);
+  const resolvers = resolverIds.length ? await tx.select({ id: users.id, name: users.fullName }).from(users).where(inArray(users.id, resolverIds)) : [];
 
   const base = {
     ...row.order,
@@ -253,34 +203,44 @@ export async function getOrderDetail(tx: Executor, orderId: number, auth: AuthCo
       source: r.p.source,
     })),
     statusHistory: history
-      .filter((h) => !asCustomer || h.h.field !== 'CLASSIFICATION')
+      // Only entries this version understands (older versions also recorded classification and WhatsApp events).
+      .filter((h) => (asCustomer ? ['STATUS', 'PAYMENT'] : ['STATUS', 'PAYMENT', 'DELIVERY_WAY']).includes(h.h.field))
       .map((h) => ({ ...h.h, actor: asCustomer ? null : h.actor })),
-    delivery: assignment?.delivery
+    // Customers only see the driver once the trip has left the store.
+    handover: handover && (!asCustomer || handover.h.status === 'HANDED_OVER')
       ? {
-          ...assignment.delivery,
-          driver: assignment.delivery.driver ? { name: assignment.delivery.driver.name, phone: asCustomer && !['SCHEDULED', 'IN_PROGRESS'].includes(assignment.delivery.status) ? null : assignment.delivery.driver.phone } : null,
+          status: handover.h.status,
+          id: handover.h.id,
+          reference: handover.h.reference,
+          deliveryWay: handover.h.deliveryWay,
+          driverName: handover.h.driverName,
+          driverPhone: handover.h.driverPhone,
+          vehiclePlate: handover.h.vehiclePlate,
+          createdAt: handover.h.handedOverAt ?? handover.h.createdAt,
+          trips: handover.h.trips,
+          orderCount: asCustomer ? undefined : handover.h.orderCount,
+          totalWeightKg: asCustomer ? undefined : handover.h.totalWeightKg,
+          specialCase: asCustomer ? undefined : handover.h.specialCase,
+          handedOverBy: asCustomer ? null : handover.by,
+          notes: asCustomer ? null : handover.h.notes,
         }
       : null,
-    proofOfDelivery: stop && ['DELIVERED', 'FAILED'].includes(stop.status)
-      ? {
-          status: stop.status,
-          completedAt: stop.completedAt,
-          recipientName: stop.recipientName,
-          customerConfirmed: stop.customerConfirmed,
-          signaturePath: stop.signaturePath,
-          photoPath: stop.photoPath,
-          notes: stop.notes,
-          failureReason: stop.failureReason,
-          cashCollected: stop.cashCollected,
-        }
-      : null,
-    deliveryUpdates: deliveryUpdates.map((d) => ({ ...d.h, actor: asCustomer ? null : d.actor })),
+    problems: problemRows.map((p) => ({
+      id: p.p.id,
+      category: p.p.category,
+      description: p.p.description,
+      createdAt: p.p.createdAt,
+      reportedBy: asCustomer ? null : p.reporter,
+      outcome: p.p.outcome,
+      resolution: p.p.resolution,
+      resolvedAt: p.p.resolvedAt,
+      resolvedBy: asCustomer ? null : (resolvers.find((r) => r.id === p.p.resolvedById)?.name ?? null),
+    })),
   };
 
   if (asCustomer) {
     return {
       ...base,
-      group: null,
       customer: { displayName: row.customer.displayName, phone: row.customer.phone, email: row.customer.email, tin: row.customer.tin, purchaseCode: row.customer.purchaseCode },
     };
   }
@@ -298,13 +258,6 @@ export async function getOrderDetail(tx: Executor, orderId: number, auth: AuthCo
     .where(and(eq(auditLogs.entityType, 'order'), eq(auditLogs.entityId, String(orderId))))
     .orderBy(desc(auditLogs.id))
     .limit(100);
-  const groupHistory = await tx
-    .select({ link: deliveryGroupOrders, reference: deliveryGroups.reference, groupStatus: deliveryGroups.status, addedBy: users.fullName })
-    .from(deliveryGroupOrders)
-    .innerJoin(deliveryGroups, eq(deliveryGroups.id, deliveryGroupOrders.groupId))
-    .leftJoin(users, eq(users.id, deliveryGroupOrders.addedById))
-    .where(eq(deliveryGroupOrders.orderId, orderId))
-    .orderBy(asc(deliveryGroupOrders.id));
   const reservations = await tx.select().from(stockReservations).where(eq(stockReservations.orderId, orderId));
   const txns = payRows.length
     ? await tx
@@ -320,7 +273,6 @@ export async function getOrderDetail(tx: Executor, orderId: number, auth: AuthCo
 
   return {
     ...base,
-    group: assignment?.group ?? null,
     reviewedBy: reviewer?.name ?? null,
     customer: {
       id: row.customer.id,
@@ -335,7 +287,6 @@ export async function getOrderDetail(tx: Executor, orderId: number, auth: AuthCo
     },
     notes: notes.map((n) => ({ ...n.n, author: n.author })),
     auditTrail: auditTrail.map((a) => ({ ...a.a, actor: a.actor })),
-    groupHistory: groupHistory.map((g) => ({ ...g.link, reference: g.reference, groupStatus: g.groupStatus, addedBy: g.addedBy })),
     reservations,
     paymentTransactions: txns.map((t) => ({ ...t.t, actor: t.actor })),
   };

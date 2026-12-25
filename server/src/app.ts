@@ -4,24 +4,21 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { MulterError } from 'multer';
 import { config, isTest } from './config';
 import { getDb } from './db/client';
-import { deliveryStops, orders } from './db/schema';
-import { AppError, forbidden, notFound, translateDbError, unauthorized } from './lib/errors';
+import { AppError, notFound, translateDbError, unauthorized } from './lib/errors';
 import { logger } from './lib/logger';
 import { authenticate, csrfGuard, requireStaff } from './http/auth';
 import { authRouter } from './routes/auth';
 import { publicRouter } from './routes/public';
 import { customerRouter } from './routes/customer';
 import { notificationsRouter } from './routes/notifications';
-import { driverRouter } from './routes/driver';
 import { adminOrdersRouter } from './routes/admin/orders';
 import { adminCustomersRouter } from './routes/admin/customers';
 import { adminPaymentsRouter } from './routes/admin/payments';
-import { adminDispatchRouter } from './routes/admin/dispatch';
-import { adminFleetRouter } from './routes/admin/fleet';
+import { adminStoreRouter } from './routes/admin/store';
 import { adminInventoryRouter, adminProductsRouter } from './routes/admin/products';
 import { adminReportsRouter } from './routes/admin/reports';
 import { adminRouter } from './routes/admin/admin';
@@ -49,7 +46,6 @@ export function createApp() {
     }),
   );
   app.use(cookieParser());
-  app.use('/api/driver', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '200kb' }));
 
   if (!isTest) {
@@ -64,7 +60,7 @@ export function createApp() {
 
   app.use(
     '/api',
-    rateLimit({ windowMs: 60_000, limit: isTest ? 100_000 : 600, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down.' } } }),
+    rateLimit({ windowMs: 60_000, limit: isTest ? 100_000 : process.env.NODE_ENV === 'production' ? 600 : 5000, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down.' } } }),
   );
   app.use('/api', authenticate);
   app.use('/api', csrfGuard);
@@ -88,22 +84,18 @@ export function createApp() {
   app.use('/api/public', publicRouter);
   app.use('/api/customer', customerRouter);
   app.use('/api/notifications', notificationsRouter);
-  app.use('/api/driver', driverRouter);
   app.use('/api/admin', requireStaff);
   app.use('/api/admin/orders', adminOrdersRouter);
   app.use('/api/admin/customers', adminCustomersRouter);
   app.use('/api/admin/payments', adminPaymentsRouter);
-  app.use('/api/admin/dispatch', adminDispatchRouter);
-  app.use('/api/admin/fleet', adminFleetRouter);
+  app.use('/api/admin/store', adminStoreRouter);
   app.use('/api/admin/products', adminProductsRouter);
   app.use('/api/admin/inventory', adminInventoryRouter);
   app.use('/api/admin/reports', adminReportsRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api', (_req, _res, next) => next(notFound('Endpoint')));
 
-  // Uploaded files. Product images and branding are public; proof-of-delivery
-  // images are only served to authorised staff, the delivering driver, or the
-  // customer who owns the order.
+  // Uploaded files: product images and branding are public.
   const uploadOpts = { fallthrough: false, dotfiles: 'deny' as const, index: false, setHeaders: (res: Response) => res.setHeader('X-Content-Type-Options', 'nosniff') };
   // On serverless hosting the images live in the database instead of on disk.
   const fromDatabase = (subdir: string) => async (req: Request, res: Response, next: NextFunction) => {
@@ -113,35 +105,20 @@ export function createApp() {
       if (!file) throw notFound('File');
       res.setHeader('Content-Type', file.mimeType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      // Names are random and never reused, so public images can be cached for long.
-      res.setHeader('Cache-Control', subdir === 'pod' ? 'private, max-age=3600' : 'public, max-age=31536000, immutable');
+      // Names are random and never reused, so the images can be cached for long.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.end(file.data);
     } catch (e) {
       next(e);
     }
   };
-  const serveUploads = (subdir: string) =>
-    config.UPLOAD_STORAGE === 'database' ? fromDatabase(subdir) : express.static(path.join(config.UPLOAD_DIR, subdir), uploadOpts);
+  const serveUploads = (subdir: string) => {
+    const db = fromDatabase(subdir);
+    const disk = express.static(path.join(config.UPLOAD_DIR, subdir), uploadOpts);
+    return (req: Request, res: Response, next: NextFunction) => (config.UPLOAD_STORAGE === 'database' ? db(req, res, next) : disk(req, res, next));
+  };
   app.use('/uploads/products', serveUploads('products'));
   app.use('/uploads/branding', serveUploads('branding'));
-  app.use('/uploads/pod', authenticate, async (req, _res, next) => {
-    try {
-      const a = req.auth;
-      if (!a) throw unauthorized();
-      const filePath = `/uploads/pod${req.path}`;
-      if (a.permissions.has('orders.view') || a.permissions.has('dispatch.view')) return next();
-      const [row] = await getDb()
-        .select({ customerId: orders.customerId, recordedById: deliveryStops.recordedById })
-        .from(deliveryStops)
-        .innerJoin(orders, eq(orders.id, deliveryStops.orderId))
-        .where(and(or(eq(deliveryStops.signaturePath, filePath), eq(deliveryStops.photoPath, filePath))));
-      if (row && (row.customerId === a.customerId || row.recordedById === a.user.id)) return next();
-      throw forbidden();
-    } catch (e) {
-      next(e);
-    }
-  });
-  app.use('/uploads/pod', serveUploads('pod'));
 
   // Production: serve the built web client (single-page app).
   if (fs.existsSync(path.join(config.WEB_DIST_DIR, 'index.html'))) {

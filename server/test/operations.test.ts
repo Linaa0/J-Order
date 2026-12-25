@@ -8,17 +8,15 @@ import { cleanup, isUndeliverable, processOutbound } from '../src/services/messa
 import { createUser, expect200, login, setupApp, setupOperations, TOMORROW, type Client } from './helpers';
 
 let ops: Awaited<ReturnType<typeof setupOperations>>;
-let om: Client, disp: Client;
-let codId: number;
+let om: Client;
+let momoId: number;
 
 beforeAll(async () => {
   await setupApp();
   ops = await setupOperations();
   await createUser('ORDER_MANAGER', 'om@o.test');
-  await createUser('DISPATCHER', 'disp@o.test');
   om = await login('om@o.test');
-  disp = await login('disp@o.test');
-  codId = expect200(await om.get('/api/public/payment-methods')).body.methods.find((m: any) => m.code === 'CASH_ON_DELIVERY').id;
+  momoId = expect200(await om.get('/api/public/payment-methods')).body.methods.find((m: any) => m.code === 'MOBILE_MONEY').id;
 });
 
 describe('phone / walk-in orders taken by staff', () => {
@@ -48,29 +46,30 @@ describe('phone / walk-in orders taken by staff', () => {
       customerId,
       addressId,
       items: [{ productId: ops.products.p12.id, quantity: 2 }],
-      paymentMethodId: codId,
+      paymentMethodId: momoId,
       preferredDate: TOMORROW(),
       staffNote: 'Called at 9:10',
       idempotencyKey: 'staff-order-key-1',
     });
     expect(r.status).toBe(201);
-    expect(r.body.order).toMatchObject({ total: '37000.00', status: 'PENDING', totalWeightKg: '54.000' });
+    expect(r.body.order).toMatchObject({ total: '37000.00', status: 'NEW', totalWeightKg: '54.000' });
     expect(r.body.order.orderNumber).toMatch(/^JGO-\d{4}-\d{6}$/);
     const detail = expect200(await om.get(`/api/admin/orders/${r.body.order.id}`)).body.order;
     expect(detail.notes[0].body).toMatch(/on behalf of the customer\. Called at 9:10/);
     expect(detail.customer.email).toMatch(/\.invalid$/); // placeholder, never e-mailed
     // Same idempotency key → same order
-    const again = await om.post('/api/admin/orders', { customerId, addressId, items: [{ productId: ops.products.p12.id, quantity: 2 }], paymentMethodId: codId, idempotencyKey: 'staff-order-key-1' });
+    const again = await om.post('/api/admin/orders', { customerId, addressId, items: [{ productId: ops.products.p12.id, quantity: 2 }], paymentMethodId: momoId, idempotencyKey: 'staff-order-key-1' });
     expect(again.status).toBe(200);
     expect(again.body.order.id).toBe(r.body.order.id);
   });
 
   it('rejects addresses belonging to another customer and roles without permission', async () => {
     const other = expect200(await om.post('/api/admin/customers', { customerType: 'INDIVIDUAL', fullName: 'Other', phone: '+250788999000', address: { label: 'X', addressLine: 'Somewhere', latitude: -1.95, longitude: 30.1 } })).body;
-    const bad = await om.post('/api/admin/orders', { customerId, addressId: other.addressId, items: [{ productId: ops.products.p6.id, quantity: 1 }], paymentMethodId: codId });
+    const bad = await om.post('/api/admin/orders', { customerId, addressId: other.addressId, items: [{ productId: ops.products.p6.id, quantity: 1 }], paymentMethodId: momoId });
     expect(bad.status).toBe(400);
-    expect((await disp.post('/api/admin/orders', { customerId, addressId, items: [{ productId: ops.products.p6.id, quantity: 1 }], paymentMethodId: codId })).status).toBe(403);
-    expect((await disp.post('/api/admin/customers', { customerType: 'INDIVIDUAL', fullName: 'No', phone: '+250788000777' })).status).toBe(403);
+    const storekeeper = await login('inv@test.test');
+    expect((await storekeeper.post('/api/admin/orders', { customerId, addressId, items: [{ productId: ops.products.p6.id, quantity: 1 }], paymentMethodId: momoId })).status).toBe(403);
+    expect((await storekeeper.post('/api/admin/customers', { customerType: 'INDIVIDUAL', fullName: 'No', phone: '+250788000777' })).status).toBe(403);
   });
 });
 
@@ -78,7 +77,7 @@ describe('go-live checklist', () => {
   it('reports what is configured and what is missing', async () => {
     const s = expect200(await ops.admin.get('/api/admin/setup-status')).body;
     const byKey = Object.fromEntries(s.items.map((i: any) => [i.key, i.done]));
-    expect(byKey).toMatchObject({ depot: true, products: true, stock: true, trucks: true, drivers: false, company: false, email: false });
+    expect(byKey).toMatchObject({ products: true, stock: true, sales: true, finance: false, store: true, company: false, email: false });
     expect(s.ready).toBe(false);
     expect(s.sampleDataPresent).toBe(false);
     expect((await om.get('/api/admin/setup-status')).status).toBe(403);

@@ -1,5 +1,8 @@
 import {
+  Children,
+  cloneElement,
   createContext,
+  isValidElement,
   forwardRef,
   useCallback,
   useContext,
@@ -17,7 +20,7 @@ import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, Search, X, XCircle, type LucideIcon } from 'lucide-react';
 import { ApiError } from '../lib/api';
-import { t, errorMessage } from '../i18n';
+import { t } from '../lib/i18n';
 
 export const cx = clsx;
 
@@ -75,16 +78,22 @@ export function IconButton({ icon: Icon, label, className, ...rest }: { icon: Lu
 /* ------------------------------------------------------------------ Fields */
 
 export function Field({ label, hint, error, required, children, className, htmlFor }: { label?: ReactNode; hint?: ReactNode; error?: string; required?: boolean; children: ReactNode; className?: string; htmlFor?: string }) {
+  // Link the label to a single input/select/textarea child automatically.
+  const autoId = useId();
+  const only = Children.count(children) === 1 && isValidElement(children) ? (children as React.ReactElement<{ id?: string }>) : null;
+  const linkable = only && typeof only.type !== 'string' ? true : only && ['input', 'select', 'textarea'].includes(only.type as string);
+  const id = htmlFor ?? (linkable ? (only!.props.id ?? autoId) : undefined);
+  if (linkable && !only!.props.id && !htmlFor) children = cloneElement(only!, { id });
   return (
     <div className={cx('space-y-1.5', className)}>
       {label && (
-        <label htmlFor={htmlFor} className="block text-[13px] font-medium text-ink-700">
+        <label htmlFor={id} className="block text-[13px] font-medium text-ink-700">
           {label}
           {required && <span className="ml-0.5 text-red-600">*</span>}
         </label>
       )}
       {children}
-      {error ? <p className="text-xs text-red-600">{error}</p> : hint ? <p className="text-xs text-ink-500">{hint}</p> : null}
+      {error ? <p className="text-xs text-red-600">{t(error)}</p> : hint ? <p className="text-xs text-ink-500">{hint}</p> : null}
     </div>
   );
 }
@@ -121,14 +130,14 @@ export function Checkbox({ label, checked, onChange, disabled, description }: { 
   );
 }
 
-export function SearchInput({ value, onChange, placeholder = t('common.search'), className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+export function SearchInput({ value, onChange, placeholder = 'Search…', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
   const [local, setLocal] = useState(value);
   useEffect(() => {
     setLocal(value);
   }, [value]);
   useEffect(() => {
-    const timer = setTimeout(() => local !== value && onChange(local), 300);
-    return () => clearTimeout(timer);
+    const item = setTimeout(() => local !== value && onChange(local), 300);
+    return () => clearTimeout(item);
   }, [local]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={cx('relative', className)}>
@@ -253,16 +262,14 @@ export function EmptyState({ icon: Icon = Info, title, description, action }: { 
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const msg = error instanceof ApiError ? errorMessage(error) : t('common.loadFailedBody');
+  const msg = error instanceof ApiError ? error.message : t('Something went wrong while loading this data.');
   return (
     <div className="flex flex-col items-center px-6 py-10 text-center">
       <XCircle className="size-8 text-red-500" />
-      <p className="mt-2 text-sm font-medium text-ink-800">{t('common.loadFailed')}</p>
+      <p className="mt-2 text-sm font-medium text-ink-800">{t('Could not load')}</p>
       <p className="mt-1 max-w-md text-sm text-ink-500">{msg}</p>
       {onRetry && (
-        <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
-          {t('common.tryAgain')}
-        </Button>
+        <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>{t('Try again')}</Button>
       )}
     </div>
   );
@@ -300,18 +307,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = useCallback((tone: Toast['tone'], message: string) => {
     const id = Date.now() + Math.random();
-    setToasts((list) => [...list, { id, tone, message }]);
-    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), tone === 'error' ? 7000 : 4000);
+    setToasts((item) => [...item, { id, tone, message }]);
+    setTimeout(() => setToasts((item) => item.filter((x) => x.id !== id)), tone === 'error' ? 7000 : 4000);
   }, []);
   return (
     <ToastCtx.Provider value={{ push }}>
       {children}
       {createPortal(
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[2000] flex flex-col items-center gap-2 px-4 sm:right-4 sm:left-auto sm:items-end" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={cx('pointer-events-auto flex max-w-md items-start gap-2 rounded-lg px-3.5 py-2.5 text-sm text-white shadow-pop', t.tone === 'success' ? 'bg-emerald-600' : t.tone === 'error' ? 'bg-red-600' : 'bg-ink-800')}>
-              {t.tone === 'success' ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : t.tone === 'error' ? <XCircle className="mt-0.5 size-4 shrink-0" /> : <Info className="mt-0.5 size-4 shrink-0" />}
-              <span>{t.message}</span>
+          {toasts.map((item) => (
+            <div key={item.id} className={cx('pointer-events-auto flex max-w-md items-start gap-2 rounded-lg px-3.5 py-2.5 text-sm text-white shadow-pop', item.tone === 'success' ? 'bg-emerald-600' : item.tone === 'error' ? 'bg-red-600' : 'bg-ink-800')}>
+              {item.tone === 'success' ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : item.tone === 'error' ? <XCircle className="mt-0.5 size-4 shrink-0" /> : <Info className="mt-0.5 size-4 shrink-0" />}
+              <span>{item.message}</span>
             </div>
           ))}
         </div>,
@@ -325,7 +332,7 @@ export function useToast() {
   const ctx = useContext(ToastCtx)!;
   return {
     success: (m: string) => ctx.push('success', m),
-    error: (e: unknown) => ctx.push('error', e instanceof ApiError ? errorMessage(e) : e instanceof Error ? e.message : String(e)),
+    error: (e: unknown) => ctx.push('error', e instanceof Error ? e.message : String(e)),
     info: (m: string) => ctx.push('info', m),
   };
 }
@@ -355,7 +362,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
             <h2 className="text-base font-semibold text-ink-900">{title}</h2>
             {description && <p className="mt-1 text-sm text-ink-500">{description}</p>}
           </div>
-          <IconButton icon={X} label={t('common.close')} onClick={onClose} data-close />
+          <IconButton icon={X} label={t('Close')} onClick={onClose} data-close />
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-ink-100 px-5 py-3">{footer}</div>}
@@ -372,7 +379,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = t('common.confirm'),
+  confirmLabel = 'Confirm',
   tone = 'primary',
   reasonLabel,
   reasonRequired,
@@ -404,9 +411,7 @@ export function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
+          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
           <Button variant={tone} loading={loading} disabled={reasonRequired && reason.trim().length < 3} onClick={() => onConfirm(reason.trim())}>
             {confirmLabel}
           </Button>
@@ -419,7 +424,7 @@ export function ConfirmDialog({
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
         </Field>
       )}
-      {!children && !reasonLabel && <p className="text-sm text-ink-600">Are you sure?</p>}
+      {!children && !reasonLabel && <p className="text-sm text-ink-600">{t('Are you sure?')}</p>}
     </Modal>
   );
 }
@@ -429,20 +434,20 @@ export function ConfirmDialog({
 export function Tabs<T extends string>({ value, onChange, tabs, className }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: ReactNode; count?: number }[]; className?: string }) {
   return (
     <div role="tablist" className={cx('scroll-thin flex gap-1 overflow-x-auto border-b border-ink-200', className)}>
-      {tabs.map((t) => (
+      {tabs.map((item) => (
         <button
-          key={t.value}
+          key={item.value}
           role="tab"
-          aria-selected={value === t.value}
-          onClick={() => onChange(t.value)}
+          aria-selected={value === item.value}
+          onClick={() => onChange(item.value)}
           className={cx(
             'focus-ring -mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition',
-            value === t.value ? 'border-brand text-brand' : 'border-transparent text-ink-500 hover:text-ink-800',
+            value === item.value ? 'border-brand text-brand' : 'border-transparent text-ink-500 hover:text-ink-800',
           )}
         >
-          {t.label}
-          {t.count !== undefined && (
-            <span className={cx('tabular rounded-full px-1.5 text-[11px]', value === t.value ? 'bg-brand/10 text-brand' : 'bg-ink-100 text-ink-600')}>{t.count}</span>
+          {item.label}
+          {item.count !== undefined && (
+            <span className={cx('tabular rounded-full px-1.5 text-[11px]', value === item.value ? 'bg-brand/10 text-brand' : 'bg-ink-100 text-ink-600')}>{item.count}</span>
           )}
         </button>
       ))}
@@ -477,14 +482,13 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
   return (
     <div className="flex items-center justify-between gap-3 border-t border-ink-100 px-4 py-2.5 text-sm text-ink-600">
       <span className="tabular">
-        {t('common.rangeOf', { from, to, total: total.toLocaleString() })}
+        {t('{from}–{to} of {total}', { from, to, total: total.toLocaleString() })}
       </span>
       <div className="flex items-center gap-1">
-        <IconButton icon={ChevronLeft} label={t('common.previousPage')} disabled={page <= 1} onClick={() => onPage(page - 1)} className="disabled:opacity-40" />
-        <span className="tabular px-2 text-xs">
-          {t('common.pageOf', { page, pages })}
+        <IconButton icon={ChevronLeft} label={t('Previous page')} disabled={page <= 1} onClick={() => onPage(page - 1)} className="disabled:opacity-40" />
+        <span className="tabular px-2 text-xs">{t('Page {page} / {pages}', { page: page, pages: pages })}
         </span>
-        <IconButton icon={ChevronRight} label={t('common.nextPage')} disabled={page >= pages} onClick={() => onPage(page + 1)} className="disabled:opacity-40" />
+        <IconButton icon={ChevronRight} label={t('Next page')} disabled={page >= pages} onClick={() => onPage(page + 1)} className="disabled:opacity-40" />
       </div>
     </div>
   );
@@ -497,7 +501,7 @@ export function DL({ items, cols = 2 }: { items: [ReactNode, ReactNode][]; cols?
     <dl className={cx('grid gap-x-6 gap-y-3', cols === 1 ? 'grid-cols-1' : cols === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3')}>
       {items.map(([k, v], i) => (
         <div key={i} className="min-w-0">
-          <dt className="text-xs font-medium text-ink-500">{k}</dt>
+          <dt className="text-xs font-medium text-ink-500">{typeof k === 'string' ? t(k) : k}</dt>
           <dd className="mt-0.5 text-sm break-words text-ink-900">{v ?? '—'}</dd>
         </div>
       ))}

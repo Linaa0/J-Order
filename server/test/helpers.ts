@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Express } from 'express';
 import { getDb, initDb, runMigrations } from '../src/db/client';
 import { ensureBootstrap } from '../src/db/bootstrap';
-import { drivers, roles, users } from '../src/db/schema';
+import { roles, users } from '../src/db/schema';
 import { hashPassword } from '../src/lib/crypto';
 import { createApp } from '../src/app';
 import { addDays, kigaliToday } from '../src/lib/time';
@@ -45,12 +45,6 @@ export async function createUser(roleCode: string, email: string, name = email.s
   return u;
 }
 
-export async function createDriver(email: string, licence: string, phone: string) {
-  const u = await createUser('DRIVER', email, `Driver ${licence}`);
-  const [d] = await getDb().insert(drivers).values({ userId: u.id, licenseNumber: licence, phone, licenseExpiry: addDays(kigaliToday(), 365) }).returning();
-  return d;
-}
-
 export async function login(email: string, password = PASSWORD): Promise<Client> {
   const c = client();
   const r = await c.post('/api/auth/login', { email, password });
@@ -58,7 +52,7 @@ export async function login(email: string, password = PASSWORD): Promise<Client>
   return c;
 }
 
-/** Super admin sets up depot, catalogue, stock and fleet through the API. */
+/** Super admin sets up the store, catalogue and stock through the API. */
 export async function setupOperations() {
   await createUser('SUPER_ADMIN', 'admin@test.test', 'Admin');
   const admin = await login('admin@test.test');
@@ -69,11 +63,8 @@ export async function setupOperations() {
   const p6 = expect200(await admin.post('/api/admin/products', { sku: 'R06', name: '6 kg refill', categoryId: cat.id, cylinderSizeKg: '6', deliveryWeightKg: '14.5', unitPrice: '9500', status: 'ACTIVE', sortOrder: 0 })).body.product;
   await createUser('INVENTORY_MANAGER', 'inv@test.test', 'Inventory');
   const inv = await login('inv@test.test');
-  for (const [p, q] of [[p12, 200], [p50, 40], [p6, 100]] as const) expect200(await inv.post('/api/admin/inventory/receive', { productId: p.id, quantity: q, supplierReference: 'GRN-T' }));
-  const t2 = expect200(await admin.post('/api/admin/fleet/trucks', { code: 'TRK-2T', registrationNumber: 'RAA 001 A', capacityKg: 2000 })).body.truck;
-  const t35 = expect200(await admin.post('/api/admin/fleet/trucks', { code: 'TRK-35T', registrationNumber: 'RAA 002 A', capacityKg: 3500 })).body.truck;
-  const t45 = expect200(await admin.post('/api/admin/fleet/trucks', { code: 'TRK-45T', registrationNumber: 'RAA 003 A', capacityKg: 4500 })).body.truck;
-  return { admin, products: { p12, p50, p6 }, trucks: { t2, t35, t45 } };
+  for (const [p, q] of [[p12, 400], [p50, 200], [p6, 200]] as const) expect200(await inv.post('/api/admin/inventory/receive', { productId: p.id, quantity: q, supplierReference: 'GRN-T' }));
+  return { admin, products: { p12, p50, p6 } };
 }
 
 export function expect200<T extends { status: number; body: any }>(r: T): T {
@@ -82,7 +73,8 @@ export function expect200<T extends { status: number; body: any }>(r: T): T {
 }
 
 let customerSeq = 0;
-export async function registerCustomer(lat: number, lng: number, opts: { business?: boolean; name?: string; language?: string } = {}) {
+/** Registers a customer with a saved address. Kigali by default; pass an outside district (e.g. Musanze) for truck deliveries. */
+export async function registerCustomer(lat: number, lng: number, opts: { business?: boolean; name?: string; district?: string } = {}) {
   customerSeq++;
   const c = client();
   const email = `cust${customerSeq}-${Date.now()}@test.test`;
@@ -95,10 +87,24 @@ export async function registerCustomer(lat: number, lng: number, opts: { busines
     tin: opts.business ? `1${String(customerSeq).padStart(8, '0')}` : null,
     purchaseCode: opts.business ? `PC-${customerSeq}` : null,
     password: PASSWORD,
-    language: opts.language ?? 'en',
-    address: { label: 'Main', addressLine: `Street ${customerSeq}`, district: 'Gasabo', latitude: lat, longitude: lng },
+    address: { label: 'Main', addressLine: `Street ${customerSeq}`, district: opts.district ?? 'Gasabo', latitude: lat, longitude: lng },
   });
   expect200(r);
   const addr = expect200(await c.get('/api/customer/addresses')).body.addresses[0];
   return { client: c, email, addressId: addr.id as number };
+}
+
+/** Sales plans a trip of these orders, then the storekeeper hands it to a driver. */
+export async function planAndHandOver(
+  sales: Client,
+  store: Client,
+  orderIds: number[],
+  driver: { driverName: string; driverPhone: string; vehiclePlate?: string } = { driverName: 'Driver One', driverPhone: '0780000111' },
+  sendBelowMinimum = false,
+) {
+  const plan = await sales.post('/api/admin/store/trips', { orderIds, sendBelowMinimum });
+  if (plan.status !== 201) throw new Error(`Plan failed ${plan.status}: ${JSON.stringify(plan.body)}`);
+  const tripId = plan.body.trip.id as number;
+  const r = await store.post(`/api/admin/store/trips/${tripId}/handover`, driver);
+  return { tripId, plan: plan.body, handover: r };
 }

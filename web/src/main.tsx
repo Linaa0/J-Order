@@ -6,10 +6,9 @@ import './styles.css';
 import { ApiError } from './lib/api';
 import { AuthProvider } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
+import { CartProvider } from './lib/cart';
 import { ToastProvider } from './components/ui';
 import { App } from './App';
-import { I18nProvider } from './i18n';
-import { LanguageGate, LanguageSync } from './components/Language';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,18 +29,15 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <I18nProvider>
-          <ToastProvider>
-            <BrandingProvider>
-              <LanguageGate>
-                <AuthProvider>
-                  <LanguageSync />
-                  <App />
-                </AuthProvider>
-              </LanguageGate>
-            </BrandingProvider>
-          </ToastProvider>
-        </I18nProvider>
+        <ToastProvider>
+          <BrandingProvider>
+            <AuthProvider>
+              <CartProvider>
+                <App />
+              </CartProvider>
+            </AuthProvider>
+          </BrandingProvider>
+        </ToastProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

@@ -9,8 +9,9 @@ import { useConfig } from '../../lib/branding';
 import { addDays, fmtDate, kigaliToday } from '../../lib/format';
 import { LocationPicker } from '../../components/MapView';
 import { Alert, Button, Card, Checkbox, Field, Input, LoadingBlock, PageHeader, Textarea, cx } from '../../components/ui';
+import { DistrictSelect } from '../../components/flow';
 import { QtyStepper, useCatalogue } from './Shop';
-import { t, errorMessage } from '../../i18n';
+import { t } from '../../lib/i18n';
 
 const DOW = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 const methodIcon = { MOBILE_MONEY: Smartphone, BANK_TRANSFER: CreditCard, CASH: Banknote, OTHER: CreditCard } as const;
@@ -38,7 +39,7 @@ export default function Checkout() {
 
   const [addressId, setAddressId] = useState<number | 'new' | null>(null);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
-  const [newAddr, setNewAddr] = useState({ label: t('checkout.deliveryPoint'), addressLine: '', district: '', sector: '', landmark: '', save: true });
+  const [newAddr, setNewAddr] = useState({ label: t('Delivery point'), addressLine: '', district: '', sector: '', landmark: '', save: true });
   const [date, setDate] = useState<string | null>(null);
   const [win, setWin] = useState<{ start: string; end: string } | null>(null);
   const [instructions, setInstructions] = useState('');
@@ -88,10 +89,10 @@ export default function Checkout() {
   const submit = async () => {
     setError(null);
     if (effectiveAddressId === 'new' && (!pin || newAddr.addressLine.trim().length < 3)) {
-      setError(t('checkout.errPin'));
+      setError(t('Pin your delivery location on the map and enter the address.'));
       return;
     }
-    if (!effectiveMethod) return setError(t('checkout.errMethod'));
+    if (!effectiveMethod) return setError(t('Choose a payment method.'));
     setBusy(true);
     try {
       const r = await api.post<{ order: { id: number; orderNumber: string } }>('/customer/orders', {
@@ -113,7 +114,7 @@ export default function Checkout() {
       qc.invalidateQueries({ queryKey: ['catalogue'] });
       nav(`/app/orders/${r.order.id}?placed=1`, { replace: true });
     } catch (e) {
-      setError(e instanceof ApiError ? errorMessage(e) : t('checkout.errPlace'));
+      setError(e instanceof ApiError ? e.message : t('Could not place the order.'));
       if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') qc.invalidateQueries({ queryKey: ['catalogue'] });
     } finally {
       setBusy(false);
@@ -123,39 +124,36 @@ export default function Checkout() {
   return (
     <div>
       <PageHeader
-        title={t('nav.checkout')}
+        title={t('Checkout')}
         back={
           <Link to="/app/shop" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800">
-            <ArrowLeft className="size-4" /> {t('checkout.backToProducts')}
-          </Link>
+            <ArrowLeft className="size-4" />{' '}{t('Back to products')}</Link>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-5">
-          <Section n={1} title={t('nav.products')}>
+          <Section n={1} title={t('Products')}>
             <ul className="divide-y divide-ink-100">
               {lines.map((l) => (
                 <li key={l.productId} className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{l.p!.name}</p>
                     <p className="tabular text-xs text-ink-500">
-                      {t('checkout.eachPrice', { price: formatMoney(l.p!.unitPrice), weight: formatWeight(l.p!.deliveryWeightKg) })}
-                    </p>
+                      {t('{unitPrice} each · {deliveryWeightKg} each', { unitPrice: formatMoney(l.p!.unitPrice), deliveryWeightKg: formatWeight(l.p!.deliveryWeightKg) })}</p>
                   </div>
                   <QtyStepper value={l.quantity} max={Math.min(l.p!.available, cfg.orders.maxQuantityPerLine)} onChange={(v) => cart.set(l.productId, v)} size="sm" />
                   <p className="tabular w-24 text-right text-sm font-medium">{formatMoney(Number(l.p!.unitPrice) * l.quantity)}</p>
-                  <button aria-label={t('checkout.remove', { name: l.p!.name })} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600" onClick={() => cart.set(l.productId, 0)}>
+                  <button aria-label={t('Remove {name}', { name: l.p!.name })} className="grid size-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600" onClick={() => cart.set(l.productId, 0)}>
                     <Trash2 className="size-4" />
                   </button>
                 </li>
               ))}
             </ul>
             <Link to="/app/shop" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
-              <Plus className="size-4" /> {t('checkout.addAnother')}
-            </Link>
+              <Plus className="size-4" />{' '}{t('Add another size')}</Link>
           </Section>
 
-          <Section n={2} title={t('checkout.deliveryAddress')}>
+          <Section n={2} title={t('Delivery address')}>
             <div className="grid gap-3 sm:grid-cols-2">
               {addrList.map((a) => (
                 <button
@@ -174,36 +172,35 @@ export default function Checkout() {
                 onClick={() => setAddressId('new')}
                 className={cx('focus-ring flex items-center justify-center gap-2 rounded-xl border border-dashed p-3 text-sm font-medium transition', effectiveAddressId === 'new' ? 'border-brand bg-brand/5 text-brand' : 'border-ink-300 text-ink-600 hover:border-ink-400')}
               >
-                <Plus className="size-4" /> {t('checkout.newLocation')}
-              </button>
+                <Plus className="size-4" />{' '}{t('New location')}</button>
             </div>
             {effectiveAddressId === 'new' && (
               <div className="mt-4 space-y-3">
                 <LocationPicker value={pin} onChange={setPin} className="h-64" />
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label={t('address.street')} required className="sm:col-span-2">
-                    <Input value={newAddr.addressLine} onChange={(e) => setNewAddr({ ...newAddr, addressLine: e.target.value })} placeholder={t('address.streetPlaceholder')} />
+                  <Field label={t('Address / street')} required className="sm:col-span-2">
+                    <Input value={newAddr.addressLine} onChange={(e) => setNewAddr({ ...newAddr, addressLine: e.target.value })} placeholder={t('e.g. KG 7 Ave, house 12')} />
                   </Field>
-                  <Field label={t('address.district')}>
-                    <Input value={newAddr.district} onChange={(e) => setNewAddr({ ...newAddr, district: e.target.value })} />
+                  <Field label={t('District')} hint={t('Tells us if you are in Kigali or outside.')}>
+                    <DistrictSelect value={newAddr.district ?? ''} onChange={(v) => setNewAddr({ ...newAddr, district: v })} />
                   </Field>
-                  <Field label={t('address.sector')}>
+                  <Field label={t('Sector')}>
                     <Input value={newAddr.sector} onChange={(e) => setNewAddr({ ...newAddr, sector: e.target.value })} />
                   </Field>
-                  <Field label={t('address.landmark')} className="sm:col-span-2">
+                  <Field label={t('Landmark / directions')} className="sm:col-span-2">
                     <Input value={newAddr.landmark} onChange={(e) => setNewAddr({ ...newAddr, landmark: e.target.value })} />
                   </Field>
                 </div>
-                <Checkbox label={t('checkout.saveLocation')} checked={newAddr.save} onChange={(v) => setNewAddr({ ...newAddr, save: v })} />
+                <Checkbox label={t('Save this location for next time')} checked={newAddr.save} onChange={(v) => setNewAddr({ ...newAddr, save: v })} />
               </div>
             )}
           </Section>
 
-          <Section n={3} title={t('checkout.dateTime')}>
+          <Section n={3} title={t('Delivery date & time')}>
             <div className="scroll-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
               <button onClick={() => { setDate(null); setWin(null); }} className={cx('focus-ring shrink-0 rounded-xl border px-3 py-2 text-left text-sm', date === null ? 'border-brand bg-brand/5 ring-1 ring-brand' : 'border-ink-200')}>
-                <span className="block font-medium">{t('checkout.earliest')}</span>
-                <span className="block text-xs text-ink-500">{t('checkout.available')}</span>
+                <span className="block font-medium">{t('Earliest')}</span>
+                <span className="block text-xs text-ink-500">{t('available')}</span>
               </button>
               {days.map((d) => (
                 <button
@@ -212,20 +209,17 @@ export default function Checkout() {
                   onClick={() => { setDate(d.date); setWin(null); }}
                   className={cx('focus-ring w-[72px] shrink-0 rounded-xl border px-2 py-2 text-center text-sm disabled:cursor-not-allowed disabled:opacity-40', date === d.date ? 'border-brand bg-brand/5 ring-1 ring-brand' : 'border-ink-200')}
                 >
-                  <span className="block text-xs text-ink-500">{d.date === today ? t('checkout.today') : fmtDate(d.date, { weekday: 'short', day: undefined, month: undefined, year: undefined })}</span>
-                  <span className="block font-semibold">{fmtDate(d.date, { day: '2-digit', month: 'short', year: undefined })}</span>
+                  <span className="block text-xs text-ink-500">{d.date === today ? t('Today') : fmtDate(d.date, { weekdayOnly: true })}</span>
+                  <span className="block font-semibold">{fmtDate(d.date, { noYear: true })}</span>
                 </button>
               ))}
             </div>
             {date && (
               <div className="mt-4">
                 <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink-600">
-                  <CalendarDays className="size-3.5" /> {t('checkout.timeWindow')}
-                </p>
+                  <CalendarDays className="size-3.5" />{' '}{t('Preferred time window')}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => setWin(null)} className={cx('focus-ring rounded-lg border px-3 py-1.5 text-sm', !win ? 'border-brand bg-brand/5 text-brand' : 'border-ink-200')}>
-                    {t('time.anyTime')}
-                  </button>
+                  <button onClick={() => setWin(null)} className={cx('focus-ring rounded-lg border px-3 py-1.5 text-sm', !win ? 'border-brand bg-brand/5 text-brand' : 'border-ink-200')}>{t('Any time')}</button>
                   {cfg.scheduling.deliveryWindows.map((w) => (
                     <button
                       key={w.start}
@@ -239,12 +233,12 @@ export default function Checkout() {
                 </div>
               </div>
             )}
-            <Field label={t('checkout.instructions')} className="mt-4" hint={t('checkout.instructionsHint')}>
+            <Field label={t('Delivery instructions')} className="mt-4" hint={t('Gate code, who to ask for, where to leave empty cylinders…')}>
               <Textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={2} maxLength={500} />
             </Field>
           </Section>
 
-          <Section n={4} title={t('checkout.paymentMethod')}>
+          <Section n={4} title={t('Payment method')}>
             <div className="grid gap-3 sm:grid-cols-2">
               {methods.data?.methods.map((m) => {
                 const Icon = methodIcon[m.kind as keyof typeof methodIcon] ?? CreditCard;
@@ -252,57 +246,55 @@ export default function Checkout() {
                   <button key={m.id} onClick={() => setMethodId(m.id)} className={cx('focus-ring flex items-start gap-3 rounded-xl border p-3 text-left transition', effectiveMethod === m.id ? 'border-brand bg-brand/5 ring-1 ring-brand' : 'border-ink-200 hover:border-ink-300')}>
                     <Icon className="mt-0.5 size-5 text-brand" />
                     <span>
-                      <span className="block text-sm font-medium">{m.name}</span>
-                      <span className="block text-xs text-ink-500">{m.payOnDelivery ? t('checkout.payOnArrival') : t('checkout.payNow')}</span>
+                      <span className="block text-sm font-medium">{t(m.name)}</span>
+                      <span className="block text-xs text-ink-500">{m.kind === 'CASH' ? t('Pay at our office in Kacyiru') : t('Pay, then send us the transaction reference')}</span>
                     </span>
                   </button>
                 );
               })}
             </div>
             {method?.instructions && (
-              <Alert tone="info" className="mt-3" title={t('checkout.howToPay', { method: method.name })}>
-                <span className="whitespace-pre-line">{method.instructions}</span>
+              <Alert tone="info" className="mt-3" title={t('How to pay with {method}', { method: t(method.name) })}>
+                <span className="whitespace-pre-line">{t(method.instructions)}</span>
               </Alert>
             )}
-            {method && !method.payOnDelivery && (
-              <p className="mt-3 text-xs text-ink-500">{t('checkout.payAfter')}</p>
+            {method && (
+              <p className="mt-3 text-xs text-ink-500">{t('After placing your order you can submit your payment reference from the order page. Our finance team verifies every payment.')}</p>
             )}
           </Section>
         </div>
 
         <aside className="lg:sticky lg:top-20 lg:self-start">
           <Card className="p-4">
-            <h2 className="text-sm font-semibold">{t('checkout.summary')}</h2>
+            <h2 className="text-sm font-semibold">{t('Order summary')}</h2>
             {totals && (
               <dl className="mt-3 space-y-2 text-sm">
                 <div className="flex justify-between text-ink-600">
-                  <dt>{t('orders.totalCylinders')}</dt>
+                  <dt>{t('Total cylinders')}</dt>
                   <dd className="tabular">{totals.totalQuantity}</dd>
                 </div>
                 <div className="flex justify-between text-ink-600">
-                  <dt>{t('orders.totalWeight')}</dt>
+                  <dt>{t('Total delivery weight')}</dt>
                   <dd className="tabular">{formatWeight(totals.totalWeightKg)}</dd>
                 </div>
                 <div className="flex justify-between text-ink-600">
-                  <dt>{t('orders.subtotal')}</dt>
+                  <dt>{t('Subtotal')}</dt>
                   <dd className="tabular">{formatMoney(totals.subtotal)}</dd>
                 </div>
                 <div className="flex justify-between text-ink-600">
-                  <dt>{t('orders.deliveryFee')}</dt>
-                  <dd className="tabular">{cfg.deliveryFees.mode === 'NONE' ? t('checkout.free') : formatMoney(totals.deliveryFee)}</dd>
+                  <dt>{t('Delivery fee')}</dt>
+                  <dd className="tabular">{cfg.deliveryFees.mode === 'NONE' ? t('Free') : formatMoney(totals.deliveryFee)}</dd>
                 </div>
                 <div className="flex justify-between border-t border-ink-100 pt-2 text-base font-semibold">
-                  <dt>{t('orders.total')}</dt>
+                  <dt>{t('Total')}</dt>
                   <dd className="tabular">{formatMoney(totals.total)}</dd>
                 </div>
               </dl>
             )}
-            {cfg.deliveryFees.mode === 'PER_KM' && <p className="mt-2 text-xs text-ink-500">{t('checkout.feeEstimate')}</p>}
+            {cfg.deliveryFees.mode === 'PER_KM' && <p className="mt-2 text-xs text-ink-500">{t('Distance-based fee is an estimate; the final fee is calculated when you place the order.')}</p>}
             {error && <Alert tone="error" className="mt-4">{error}</Alert>}
-            <Button className="mt-4 w-full" size="lg" variant="accent" loading={busy} onClick={submit}>
-              {t('checkout.placeOrder')}
-            </Button>
-            <p className="mt-2 text-center text-xs text-ink-500">{t('checkout.afterPlace')}</p>
+            <Button className="mt-4 h-12 w-full rounded-full" size="lg" variant="accent" loading={busy} onClick={submit}>{t('Place order')}</Button>
+            <p className="mt-2 text-center text-xs text-ink-500">{t('Our sales team accepts your order, then finance confirms your payment before it leaves the store.')}</p>
           </Card>
         </aside>
       </div>

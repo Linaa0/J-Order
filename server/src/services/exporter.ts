@@ -62,7 +62,7 @@ export async function sendXlsx(res: Response, t: ExportTable) {
   const header = ws.addRow(t.columns.map((c) => c.header));
   header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   header.eachCell((cell) => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B3B5C' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF005499' } };
     cell.alignment = { vertical: 'middle' };
   });
   for (const r of t.rows) {
@@ -99,7 +99,7 @@ export function sendPdf(res: Response, t: ExportTable) {
   res.setHeader('Content-Disposition', `attachment; filename="${t.filename}.pdf"`);
   doc.pipe(res);
   const pageW = doc.page.width - 72;
-  doc.fillColor('#0B3B5C').fontSize(16).font('Helvetica-Bold').text(t.company ?? 'Jibu Gas One');
+  doc.fillColor('#005499').fontSize(16).font('Helvetica-Bold').text(t.company ?? 'Jibu Gas One');
   doc.fillColor('#111').fontSize(12).text(t.title);
   if (t.subtitle) doc.fillColor('#555').fontSize(9).font('Helvetica').text(t.subtitle);
   doc.fillColor('#777').fontSize(8).font('Helvetica').text(`Generated ${fmtDate(new Date(), true)} (Africa/Kigali)`);
@@ -111,7 +111,7 @@ export function sendPdf(res: Response, t: ExportTable) {
   const drawHeader = () => {
     let x = 36;
     const y = doc.y;
-    doc.rect(36, y, pageW, rowH).fill('#0B3B5C');
+    doc.rect(36, y, pageW, rowH).fill('#005499');
     doc.fillColor('#fff').font('Helvetica-Bold').fontSize(7.5);
     t.columns.forEach((c, i) => {
       doc.text(c.header, x + 3, y + 4, { width: widths[i] - 6, ellipsis: true, lineBreak: false });

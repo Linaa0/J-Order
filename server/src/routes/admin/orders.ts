@@ -1,18 +1,17 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { ORDER_STATUSES, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS, type OrderStatus } from '@jgo/shared';
+import { DEFAULT_DELIVERY_WAYS, DELIVERY_AREA_LABELS, DELIVERY_AREAS, DELIVERY_WAY_CODES, findWay, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS, PROBLEM_CATEGORIES, type OrderStatus } from '@jgo/shared';
 import { getDb } from '../../db/client';
 import { customers as customersTable, orderNotes } from '../../db/schema';
 import { idParam, isoDate, optionalText, parse, timeHHMM } from '../../lib/validate';
 import { authOf, qArray, withTx } from '../../http/util';
-import { requirePermission } from '../../http/auth';
+import { requireAnyPermission, requirePermission } from '../../http/auth';
 
 import { eq } from 'drizzle-orm';
 import { notFound } from '../../lib/errors';
 import { audit } from '../../services/audit';
-import { createOrder, transitionOrder } from '../../services/orders';
+import { acceptOrder, cancelOrder, changeDeliveryWay, confirmReceived, createOrder, reportProblem, resolveProblem } from '../../services/orders';
 import { getOrderDetail, listOrders, type OrderListFilters } from '../../services/orderQueries';
-import { removeOrderFromGroupHook } from '../../services/dispatch';
 import { sendExport } from '../../services/exporter';
 import { sendInvoicePdf } from '../../services/invoice';
 import { getSettings } from '../../services/settings';
@@ -21,7 +20,8 @@ export const adminOrdersRouter = Router();
 
 const filterSchema = z.object({
   q: z.string().max(100).optional(),
-  classification: z.enum(['SINGLE', 'GROUPED']).optional(),
+  deliveryWay: z.enum(DELIVERY_WAY_CODES).optional(),
+  deliveryArea: z.enum(DELIVERY_AREAS).optional(),
   productId: z.coerce.number().int().positive().optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
@@ -37,7 +37,6 @@ function filtersFrom(req: Request): OrderListFilters {
     ...f,
     status: qArray(req.query.status),
     paymentStatus: qArray(req.query.paymentStatus),
-    deliveryStatus: qArray(req.query.deliveryStatus),
   };
 }
 
@@ -69,10 +68,9 @@ adminOrdersRouter.get('/export', requirePermission('orders.export'), async (req,
       { header: 'Payment method', key: 'paymentMethod', width: 13 },
       { header: 'Payment status', key: 'paymentStatusLabel', width: 13 },
       { header: 'Order status', key: 'statusLabel', width: 13 },
-      { header: 'Class', key: 'classification', width: 8 },
-      { header: 'Group', key: 'groupRef', width: 13 },
-      { header: 'Truck', key: 'truck', width: 10 },
-      { header: 'Driver', key: 'driver', width: 14 },
+      { header: 'Area', key: 'areaLabel', width: 12 },
+      { header: 'Delivery way', key: 'wayLabel', width: 13 },
+      { header: 'Driver', key: 'driver', width: 16 },
       { header: 'Order date', key: 'createdAt', width: 15, type: 'datetime' },
     ],
     rows: data.rows.map((r: any) => ({
@@ -80,9 +78,9 @@ adminOrdersRouter.get('/export', requirePermission('orders.export'), async (req,
       products: r.items.map((i: any) => `${i.name} × ${i.quantity}`).join('; '),
       paymentStatusLabel: PAYMENT_STATUS_LABELS[r.paymentStatus as keyof typeof PAYMENT_STATUS_LABELS],
       statusLabel: ORDER_STATUS_LABELS[r.status as OrderStatus],
-      groupRef: r.group?.reference ?? '',
-      truck: r.delivery?.truck?.registrationNumber ?? '',
-      driver: r.delivery?.driver?.name ?? '',
+      areaLabel: DELIVERY_AREA_LABELS[r.deliveryArea as keyof typeof DELIVERY_AREA_LABELS],
+      wayLabel: findWay(settings.deliveryWays ?? DEFAULT_DELIVERY_WAYS, r.deliveryWay)?.label ?? '',
+      driver: r.handover ? `${r.handover.driverName} (${r.handover.driverPhone})` : '',
     })),
     totals: {
       totalQuantity: data.rows.reduce((s: number, r: any) => s + r.totalQuantity, 0),
@@ -101,16 +99,52 @@ adminOrdersRouter.get('/:id/invoice', requirePermission('orders.view'), async (r
   sendInvoicePdf(res, order, await getSettings());
 });
 
-adminOrdersRouter.post('/:id/status', async (req, res) => {
-  const a = authOf(req);
-  const { status, reason } = parse(z.object({ status: z.enum(ORDER_STATUSES), reason: z.string().trim().max(500).optional().nullable() }), req.body);
-  const order = await withTx((tx) =>
-    transitionOrder(tx, a, parse(idParam, req.params.id), status, reason ?? null, { removeFromGroup: removeOrderFromGroupHook }),
-  );
-  res.json({ order });
+const waySchema = z.object({ deliveryArea: z.enum(DELIVERY_AREAS), deliveryWay: z.enum(DELIVERY_WAY_CODES) });
+
+/** Sales: accept a new order and choose its delivery way. */
+adminOrdersRouter.post('/:id/accept', requirePermission('orders.accept'), async (req, res) => {
+  const input = parse(waySchema, req.body);
+  const status = await withTx((tx) => acceptOrder(tx, authOf(req), parse(idParam, req.params.id), input));
+  res.json({ status });
 });
 
-adminOrdersRouter.post('/:id/notes', requirePermission('orders.notes'), async (req, res) => {
+/** Sales: change the delivery way while the order is still in the store. */
+adminOrdersRouter.put('/:id/delivery-way', requirePermission('orders.accept'), async (req, res) => {
+  const input = parse(waySchema, req.body);
+  await withTx((tx) => changeDeliveryWay(tx, authOf(req), parse(idParam, req.params.id), input));
+  res.json({ ok: true });
+});
+
+adminOrdersRouter.post('/:id/cancel', requirePermission('orders.cancel'), async (req, res) => {
+  const { reason } = parse(z.object({ reason: z.string().trim().min(3, 'Give a reason for cancelling').max(500) }), req.body);
+  await withTx((tx) => cancelOrder(tx, authOf(req), parse(idParam, req.params.id), reason));
+  res.json({ ok: true });
+});
+
+/** Sales: the customer confirmed by phone that the gas arrived. */
+adminOrdersRouter.post('/:id/confirm-received', requirePermission('orders.confirm_delivery'), async (req, res) => {
+  await withTx((tx) => confirmReceived(tx, authOf(req), parse(idParam, req.params.id), true));
+  res.json({ ok: true });
+});
+
+/** Sales: record a problem the customer reported by phone. */
+adminOrdersRouter.post('/:id/problem', requirePermission('orders.problems'), async (req, res) => {
+  const input = parse(z.object({ category: z.enum(PROBLEM_CATEGORIES), description: z.string().trim().min(3).max(2000) }), req.body);
+  await withTx((tx) => reportProblem(tx, authOf(req), parse(idParam, req.params.id), input, true));
+  res.json({ ok: true });
+});
+
+/** Sales: close a reported problem, or send the order back to the store to deliver again. */
+adminOrdersRouter.post('/:id/resolve', requirePermission('orders.problems'), async (req, res) => {
+  const input = parse(
+    z.object({ outcome: z.enum(['RESOLVED', 'REDELIVER']), resolution: z.string().trim().min(3, 'Write what was done').max(2000), cylindersReturned: z.boolean().optional() }),
+    req.body,
+  );
+  await withTx((tx) => resolveProblem(tx, authOf(req), parse(idParam, req.params.id), input));
+  res.json({ ok: true });
+});
+
+adminOrdersRouter.post('/:id/notes', requireAnyPermission('orders.notes'), async (req, res) => {
   const a = authOf(req);
   const { body } = parse(z.object({ body: z.string().trim().min(1).max(2000) }), req.body);
   const orderId = parse(idParam, req.params.id);

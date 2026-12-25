@@ -6,6 +6,5 @@ server/uploads
 .git
 .env
 **/.env
-.claude
 coverage
 backups

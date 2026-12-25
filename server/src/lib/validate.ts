@@ -1,5 +1,4 @@
 import { z, type ZodType } from 'zod';
-import { normalizePhone } from '@jgo/shared';
 import { badRequest } from './errors';
 
 /** Parses input with a Zod schema; throws a 400 with field-level messages. */
@@ -28,12 +27,25 @@ export const decimalString = (opts: { min?: number; max?: number; scale?: number
     .refine((v) => opts.min === undefined || Number(v) >= opts.min, { message: `Must be at least ${opts.min}` })
     .refine((v) => opts.max === undefined || Number(v) <= opts.max, { message: `Must be at most ${opts.max}` });
 
-/** Accepts 0788 123 456, 788123456, +250 788 123 456… and stores +250788123456. */
+/**
+ * Normalises Rwandan mobile numbers to +2507XXXXXXXX so "078…", "78…",
+ * "250 78…" and "+250 78…" all identify the same customer. Other
+ * international numbers are kept as typed (without spaces).
+ */
+export function normalizePhone(raw: string): string {
+  const v = raw.trim().replace(/[\s\-().]/g, '');
+  if (/^0[7]\d{8}$/.test(v)) return `+250${v.slice(1)}`;
+  if (/^7\d{8}$/.test(v)) return `+250${v}`;
+  if (/^250\d{9}$/.test(v)) return `+${v}`;
+  if (/^00\d{9,15}$/.test(v)) return `+${v.slice(2)}`;
+  return v;
+}
+
 export const phoneSchema = z
   .string()
   .trim()
-  .refine((v) => normalizePhone(v) !== null, { message: 'Enter a valid phone number, e.g. 0788 123 456' })
-  .transform((v) => normalizePhone(v)!);
+  .transform(normalizePhone)
+  .refine((v) => /^\+?\d{9,15}$/.test(v), { message: 'Enter a valid phone number, e.g. 078 XXX XXXX' });
 
 export const optionalText = (max: number) =>
   z

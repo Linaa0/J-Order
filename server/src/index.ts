@@ -13,7 +13,7 @@ async function main() {
   const stopJobs = startBackgroundJobs();
   const server = app.listen(config.PORT, () => {
     logger.info(
-      { port: config.PORT, db: dbKind(), routing: config.ROUTING_PROVIDER, env: config.NODE_ENV },
+      { port: config.PORT, db: dbKind(), env: config.NODE_ENV },
       `Jibu Gas One API listening on http://localhost:${config.PORT}`,
     );
     if (dbKind() === 'pglite') logger.warn('Using the embedded PGlite development database. Set DATABASE_URL to use PostgreSQL.');

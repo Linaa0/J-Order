@@ -53,6 +53,7 @@ publicRouter.get('/config', async (_req, res) => {
     branding: s.branding,
     scheduling: s.scheduling,
     deliveryFees: s.deliveryFees,
+    deliveryWays: s.deliveryWays,
     orders: { maxQuantityPerLine: s.orders.maxQuantityPerLine, requireVerifiedCustomer: s.orders.requireVerifiedCustomer },
   });
 });

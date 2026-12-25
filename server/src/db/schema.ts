@@ -21,9 +21,9 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   CUSTOMER_TYPES,
-  DELIVERY_STATUSES,
-  DRIVER_STATUSES,
-  GROUP_STATUSES,
+  DELIVERY_AREAS,
+  DELIVERY_WAY_CODES,
+  PROBLEM_CATEGORIES,
   INVENTORY_MOVEMENT_TYPES,
   ORDER_STATUSES,
   PAYMENT_METHOD_KINDS,
@@ -31,14 +31,10 @@ import {
   PAYMENT_STATUSES,
   PRODUCT_STATUSES,
   RESERVATION_STATUSES,
-  STOP_STATUSES,
-  TRUCK_MAINTENANCE_STATUSES,
-  TRUCK_OPERATIONAL_STATUSES,
   type CustomerType,
-  type DeliveryClassification,
-  type DeliveryStatus,
-  type DriverStatus,
-  type GroupStatus,
+  type DeliveryArea,
+  type DeliveryWayCode,
+  type ProblemCategory,
   type InventoryMovementType,
   type OrderStatus,
   type PaymentMethodKind,
@@ -46,10 +42,6 @@ import {
   type PaymentStatus,
   type ProductStatus,
   type ReservationStatus,
-  type RouteSource,
-  type StopStatus,
-  type TruckMaintenanceStatus,
-  type TruckOperationalStatus,
   type VerificationStatus,
 } from '@jgo/shared';
 
@@ -71,7 +63,6 @@ function inList(col: AnyPgColumn, values: readonly string[]): SQL {
   )})`;
 }
 
-const OPEN_DELIVERY_SQL = sql.raw(`status in ('AWAITING_DRIVER','SCHEDULED','IN_PROGRESS')`);
 
 /* ---------------------------------------------------------- access control */
 
@@ -131,12 +122,13 @@ export const users = pgTable(
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: ts('locked_until'),
     mustChangePassword: boolean('must_change_password').notNull().default(false),
-    /** UI language: rw, en, fr or sw. */
-    preferredLanguage: varchar('preferred_language', { length: 5 }).notNull().default('rw'),
+    /** Language for screens and messages: en, rw (Kinyarwanda), fr, sw (Kiswahili). */
+    language: varchar('language', { length: 5 }).notNull().default('en').$type<'en' | 'rw' | 'fr' | 'sw'>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    check('users_language_ck', inList(t.language, ['en', 'rw', 'fr', 'sw'])),
     uniqueIndex('users_email_lower_uq').on(sql`lower(${t.email})`),
     uniqueIndex('users_phone_uq').on(t.phone).where(sql`${t.phone} is not null`),
     check('users_status_ck', inList(t.status, ['ACTIVE', 'SUSPENDED'])),
@@ -300,7 +292,8 @@ export const inventoryMovements = pgTable(
     index('inventory_movements_product_idx').on(t.productId, t.createdAt),
     check('inventory_movements_type_ck', inList(t.movementType, INVENTORY_MOVEMENT_TYPES)),
     check('inventory_movements_delta_ck', sql`${t.quantityDelta} <> 0`),
-    // Business rule 16: a delivered order line can only ever deduct stock once.
+    // A stock reservation can only ever be taken out of the store once
+    // (reference_type 'STOCK_RESERVATION'; older rows used 'ORDER_ITEM').
     uniqueIndex('inventory_movements_delivery_once_uq')
       .on(t.productId, t.referenceType, t.referenceId)
       .where(sql`movement_type = 'DELIVERY'`),
@@ -361,9 +354,14 @@ export const orders = pgTable(
     preferredWindowStart: varchar('preferred_window_start', { length: 5 }),
     preferredWindowEnd: varchar('preferred_window_end', { length: 5 }),
     paymentMethodId: integer('payment_method_id').notNull().references(() => paymentMethods.id),
-    status: varchar('status', { length: 30 }).notNull().default('PENDING').$type<OrderStatus>(),
+    status: varchar('status', { length: 30 }).notNull().default('NEW').$type<OrderStatus>(),
     paymentStatus: varchar('payment_status', { length: 30 }).notNull().default('UNPAID').$type<PaymentStatus>(),
-    classification: varchar('classification', { length: 10 }).notNull().default('SINGLE').$type<DeliveryClassification>(),
+    /** Kigali or outside Kigali — worked out from the address, confirmed by Sales. */
+    deliveryArea: varchar('delivery_area', { length: 10 }).notNull().default('KIGALI').$type<DeliveryArea>(),
+    /** First Cycle / First Truck / Second Truck — chosen by Sales when accepting the order. */
+    deliveryWay: varchar('delivery_way', { length: 20 }).$type<DeliveryWayCode>(),
+    /** The storekeeper's handover that sent this order out (latest one if it was delivered again). */
+    handoverId: integer('handover_id').references(() => handovers.id),
     totalQuantity: integer('total_quantity').notNull(),
     totalWeightKg: weight('total_weight_kg').notNull(),
     subtotal: money('subtotal').notNull(),
@@ -375,11 +373,9 @@ export const orders = pgTable(
     reviewedById: integer('reviewed_by_id').references(() => users.id),
     reviewedAt: ts('reviewed_at'),
     deliveredAt: ts('delivered_at'),
-    createdById: integer('created_by_id').references(() => users.id),
     /** When the customer sent this order to the company on WhatsApp. */
     whatsappSentAt: ts('whatsapp_sent_at'),
-    /** The customer's own confirmation that the order arrived (shown in the shared order history). */
-    customerConfirmedDeliveryAt: ts('customer_confirmed_delivery_at'),
+    createdById: integer('created_by_id').references(() => users.id),
     idempotencyKey: varchar('idempotency_key', { length: 80 }).unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -390,9 +386,11 @@ export const orders = pgTable(
     index('orders_customer_idx').on(t.customerId),
     index('orders_created_idx').on(t.createdAt),
     index('orders_preferred_date_idx').on(t.preferredDate),
+    index('orders_handover_idx').on(t.handoverId),
+    check('orders_delivery_area_ck', inList(t.deliveryArea, DELIVERY_AREAS)),
+    check('orders_delivery_way_ck', sql`${t.deliveryWay} is null or ${inList(t.deliveryWay, DELIVERY_WAY_CODES)}`),
     check('orders_status_ck', inList(t.status, ORDER_STATUSES)),
     check('orders_payment_status_ck', inList(t.paymentStatus, PAYMENT_STATUSES)),
-    check('orders_classification_ck', inList(t.classification, ['SINGLE', 'GROUPED'])),
     check('orders_amounts_ck', sql`${t.total} >= 0 and ${t.amountPaid} >= 0 and ${t.amountPaid} <= ${t.total}`),
     check('orders_qty_ck', sql`${t.totalQuantity} > 0`),
   ],
@@ -423,7 +421,7 @@ export const orderStatusHistory = pgTable(
   {
     id: serial('id').primaryKey(),
     orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
-    field: varchar('field', { length: 20 }).notNull().$type<'STATUS' | 'PAYMENT' | 'CLASSIFICATION' | 'WHATSAPP' | 'CUSTOMER'>(),
+    field: varchar('field', { length: 20 }).notNull().$type<'STATUS' | 'PAYMENT' | 'CLASSIFICATION' | 'DELIVERY_WAY'>(),
     fromValue: varchar('from_value', { length: 30 }),
     toValue: varchar('to_value', { length: 30 }).notNull(),
     actorId: integer('actor_id').references(() => users.id),
@@ -446,7 +444,7 @@ export const stockReservations = pgTable(
   {
     id: serial('id').primaryKey(),
     orderId: integer('order_id').notNull().references(() => orders.id),
-    orderItemId: integer('order_item_id').notNull().unique().references(() => orderItems.id),
+    orderItemId: integer('order_item_id').notNull().references(() => orderItems.id),
     productId: integer('product_id').notNull().references(() => products.id),
     quantity: integer('quantity').notNull(),
     status: varchar('status', { length: 20 }).notNull().default('ACTIVE').$type<ReservationStatus>(),
@@ -456,6 +454,8 @@ export const stockReservations = pgTable(
   },
   (t) => [
     index('stock_reservations_product_idx').on(t.productId, t.status),
+    // One active reservation per order line; a line delivered again gets a new one.
+    uniqueIndex('stock_reservations_active_item_uq').on(t.orderItemId).where(sql`status = 'ACTIVE'`),
     check('stock_reservations_qty_ck', sql`${t.quantity} > 0`),
     check('stock_reservations_status_ck', inList(t.status, RESERVATION_STATUSES)),
   ],
@@ -510,230 +510,73 @@ export const paymentTransactions = pgTable(
   (t) => [index('payment_transactions_payment_idx').on(t.paymentId)],
 );
 
-/* -------------------------------------------------------- fleet & drivers */
+/* ------------------------------------------------------------ store handovers */
 
-export const trucks = pgTable(
-  'trucks',
-  {
-    id: serial('id').primaryKey(),
-    code: varchar('code', { length: 20 }).notNull().unique(),
-    registrationNumber: varchar('registration_number', { length: 20 }).notNull().unique(),
-    capacityKg: integer('capacity_kg').notNull(),
-    make: varchar('make', { length: 60 }),
-    model: varchar('model', { length: 60 }),
-    year: integer('year'),
-    operationalStatus: varchar('operational_status', { length: 20 }).notNull().default('ACTIVE').$type<TruckOperationalStatus>(),
-    maintenanceStatus: varchar('maintenance_status', { length: 20 }).notNull().default('OK').$type<TruckMaintenanceStatus>(),
-    branchId: integer('branch_id').references(() => branches.id),
-    defaultDriverId: integer('default_driver_id').references((): AnyPgColumn => drivers.id),
-    notes: text('notes'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    check('trucks_capacity_ck', sql`${t.capacityKg} > 0`),
-    check('trucks_op_status_ck', inList(t.operationalStatus, TRUCK_OPERATIONAL_STATUSES)),
-    check('trucks_maint_status_ck', inList(t.maintenanceStatus, TRUCK_MAINTENANCE_STATUSES)),
-  ],
-);
-
-export const truckMaintenance = pgTable('truck_maintenance', {
-  id: serial('id').primaryKey(),
-  truckId: integer('truck_id').notNull().references(() => trucks.id, { onDelete: 'cascade' }),
-  maintenanceType: varchar('maintenance_type', { length: 60 }).notNull(),
-  description: text('description'),
-  startDate: date('start_date', { mode: 'string' }).notNull(),
-  endDate: date('end_date', { mode: 'string' }),
-  cost: money('cost'),
-  status: varchar('status', { length: 20 }).notNull().$type<'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED'>(),
-  recordedById: integer('recorded_by_id').references(() => users.id),
-  createdAt: createdAt(),
-});
-
-export const drivers = pgTable(
-  'drivers',
-  {
-    id: serial('id').primaryKey(),
-    userId: integer('user_id').notNull().unique().references(() => users.id),
-    licenseNumber: varchar('license_number', { length: 40 }).notNull().unique(),
-    licenseExpiry: date('license_expiry', { mode: 'string' }),
-    phone: varchar('phone', { length: 30 }).notNull(),
-    status: varchar('status', { length: 20 }).notNull().default('AVAILABLE').$type<DriverStatus>(),
-    defaultTruckId: integer('default_truck_id').references((): AnyPgColumn => trucks.id),
-    notes: text('notes'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [check('drivers_status_ck', inList(t.status, DRIVER_STATUSES))],
-);
-
-/* ------------------------------------------------------ groups & deliveries */
-
-export const deliveryGroups = pgTable(
-  'delivery_groups',
+/**
+ * A storekeeper giving one or more paid orders to a driver. There are no
+ * driver accounts: the storekeeper records who took the gas and on which
+ * delivery way.
+ */
+/**
+ * A trip: orders of one delivery way that leave together. Sales plans it
+ * (PLANNED); the storekeeper records the driver and hands it over
+ * (HANDED_OVER) once every order in it is paid.
+ */
+export const handovers = pgTable(
+  'handovers',
   {
     id: serial('id').primaryKey(),
     reference: varchar('reference', { length: 30 }).notNull().unique(),
-    status: varchar('status', { length: 20 }).notNull().default('CONFIRMED').$type<GroupStatus>(),
-    source: varchar('source', { length: 20 }).notNull().default('MANUAL').$type<'SUGGESTED' | 'MANUAL' | 'SPLIT' | 'MERGE'>(),
-    plannedDate: date('planned_date', { mode: 'string' }),
-    centroidLat: coord('centroid_lat'),
-    centroidLng: coord('centroid_lng'),
+    status: varchar('status', { length: 20 }).notNull().default('HANDED_OVER').$type<'PLANNED' | 'HANDED_OVER'>(),
+    deliveryWay: varchar('delivery_way', { length: 20 }).notNull().$type<DeliveryWayCode>(),
+    driverName: varchar('driver_name', { length: 120 }),
+    driverPhone: varchar('driver_phone', { length: 30 }),
+    vehiclePlate: varchar('vehicle_plate', { length: 30 }),
     notes: text('notes'),
-    createdById: integer('created_by_id').references(() => users.id),
-    cancelledReason: text('cancelled_reason'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [index('delivery_groups_status_idx').on(t.status), check('delivery_groups_status_ck', inList(t.status, GROUP_STATUSES))],
-);
-
-export const deliveryGroupOrders = pgTable(
-  'delivery_group_orders',
-  {
-    id: serial('id').primaryKey(),
-    groupId: integer('group_id').notNull().references(() => deliveryGroups.id),
-    orderId: integer('order_id').notNull().references(() => orders.id),
-    active: boolean('active').notNull().default(true),
-    addedById: integer('added_by_id').references(() => users.id),
-    addedAt: ts('added_at').notNull().defaultNow(),
-    removedById: integer('removed_by_id').references(() => users.id),
-    removedAt: ts('removed_at'),
-    removalReason: text('removal_reason'),
-  },
-  (t) => [
-    index('delivery_group_orders_group_idx').on(t.groupId),
-    // Business rule 8: an order may belong to at most one active delivery group.
-    uniqueIndex('delivery_group_orders_one_active_uq').on(t.orderId).where(sql`active = true`),
-  ],
-);
-
-export const deliveries = pgTable(
-  'deliveries',
-  {
-    id: serial('id').primaryKey(),
-    reference: varchar('reference', { length: 30 }).notNull().unique(),
-    groupId: integer('group_id').references(() => deliveryGroups.id),
-    branchId: integer('branch_id').notNull().references(() => branches.id),
-    truckId: integer('truck_id').notNull().references(() => trucks.id),
-    driverId: integer('driver_id').references(() => drivers.id),
-    status: varchar('status', { length: 30 }).notNull().default('AWAITING_DRIVER').$type<DeliveryStatus>(),
-    plannedDate: date('planned_date', { mode: 'string' }).notNull(),
-    plannedDeparture: varchar('planned_departure', { length: 5 }),
+    orderCount: integer('order_count').notNull(),
     totalWeightKg: weight('total_weight_kg').notNull(),
-    totalQuantity: integer('total_quantity').notNull(),
-    totalValue: money('total_value').notNull(),
-    routeDistanceKm: numeric('route_distance_km', { precision: 10, scale: 2 }),
-    routeDurationMin: integer('route_duration_min'),
-    routeSource: varchar('route_source', { length: 20 }).$type<RouteSource>(),
-    routeGeometry: jsonb('route_geometry').$type<[number, number][] | null>(),
-    depotLat: coord('depot_lat').notNull(),
-    depotLng: coord('depot_lng').notNull(),
-    createdById: integer('created_by_id').references(() => users.id),
-    truckAssignedById: integer('truck_assigned_by_id').references(() => users.id),
-    driverAssignedById: integer('driver_assigned_by_id').references(() => users.id),
-    driverAssignedAt: ts('driver_assigned_at'),
-    startedAt: ts('started_at'),
-    completedAt: ts('completed_at'),
-    cancelledReason: text('cancelled_reason'),
+    /** Trips the vehicle needs for this load (more than one when over its maximum). */
+    trips: integer('trips').notNull().default(1),
+    /** Sent below the delivery way's minimum load (Sales' decision). */
+    specialCase: boolean('special_case').notNull().default(false),
+    plannedById: integer('planned_by_id').references(() => users.id),
+    handedOverById: integer('handed_over_by_id').references(() => users.id),
+    handedOverAt: ts('handed_over_at'),
     createdAt: createdAt(),
-    updatedAt: updatedAt(),
   },
   (t) => [
-    index('deliveries_status_idx').on(t.status),
-    index('deliveries_planned_date_idx').on(t.plannedDate),
-    check('deliveries_status_ck', inList(t.status, DELIVERY_STATUSES)),
-    check('deliveries_weight_ck', sql`${t.totalWeightKg} > 0`),
-    // Business rule 10/11: no double-booking — one open trip per truck and per driver.
-    uniqueIndex('deliveries_truck_open_uq').on(t.truckId).where(OPEN_DELIVERY_SQL),
-    uniqueIndex('deliveries_driver_open_uq').on(t.driverId).where(sql`driver_id is not null and ${OPEN_DELIVERY_SQL}`),
-  ],
-);
-
-export const deliveryStops = pgTable(
-  'delivery_stops',
-  {
-    id: serial('id').primaryKey(),
-    deliveryId: integer('delivery_id').notNull().references(() => deliveries.id),
-    orderId: integer('order_id').notNull().references(() => orders.id),
-    sequence: integer('sequence').notNull(),
-    status: varchar('status', { length: 20 }).notNull().default('PENDING').$type<StopStatus>(),
-    active: boolean('active').notNull().default(true),
-    legDistanceKm: numeric('leg_distance_km', { precision: 10, scale: 2 }),
-    plannedArrival: varchar('planned_arrival', { length: 5 }),
-    arrivedAt: ts('arrived_at'),
-    completedAt: ts('completed_at'),
-    failureReason: varchar('failure_reason', { length: 40 }),
-    recipientName: varchar('recipient_name', { length: 160 }),
-    customerConfirmed: boolean('customer_confirmed'),
-    signaturePath: text('signature_path'),
-    photoPath: text('photo_path'),
-    notes: text('notes'),
-    cashCollected: money('cash_collected'),
-    podLatitude: coord('pod_latitude'),
-    podLongitude: coord('pod_longitude'),
-    recordedById: integer('recorded_by_id').references(() => users.id),
-    deviceRecordedAt: ts('device_recorded_at'),
-    clientMutationId: varchar('client_mutation_id', { length: 80 }).unique(),
-  },
-  (t) => [
-    uniqueIndex('delivery_stops_delivery_order_uq').on(t.deliveryId, t.orderId),
-    // An order can be on at most one active stop (i.e. one live trip) at a time.
-    uniqueIndex('delivery_stops_order_active_uq').on(t.orderId).where(sql`active = true`),
-    check('delivery_stops_status_ck', inList(t.status, STOP_STATUSES)),
-    // Business rule 13: a finished stop must record its outcome.
+    index('handovers_created_idx').on(t.createdAt),
+    index('handovers_status_idx').on(t.status),
+    check('handovers_way_ck', inList(t.deliveryWay, DELIVERY_WAY_CODES)),
+    check('handovers_status_ck', inList(t.status, ['PLANNED', 'HANDED_OVER'])),
+    check('handovers_counts_ck', sql`${t.orderCount} >= 0 and ${t.trips} > 0`),
     check(
-      'delivery_stops_outcome_ck',
-      sql`(${t.status} <> 'DELIVERED' or (${t.completedAt} is not null and ${t.customerConfirmed} is not null))
-       and (${t.status} <> 'FAILED' or (${t.completedAt} is not null and ${t.failureReason} is not null))`,
+      'handovers_driver_ck',
+      sql`${t.status} = 'PLANNED' or (${t.driverName} is not null and ${t.driverPhone} is not null and ${t.handedOverById} is not null and ${t.handedOverAt} is not null)`,
     ),
   ],
 );
 
-export const deliveryStatusHistory = pgTable(
-  'delivery_status_history',
+/** A problem a customer reported after their gas left the store, and how Sales closed it. */
+export const orderProblems = pgTable(
+  'order_problems',
   {
     id: serial('id').primaryKey(),
-    deliveryId: integer('delivery_id').notNull().references(() => deliveries.id),
-    stopId: integer('stop_id').references(() => deliveryStops.id),
-    fromStatus: varchar('from_status', { length: 30 }),
-    toStatus: varchar('to_status', { length: 30 }).notNull(),
-    actorId: integer('actor_id').references(() => users.id),
-    notes: text('notes'),
-    latitude: coord('latitude'),
-    longitude: coord('longitude'),
+    orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+    category: varchar('category', { length: 30 }).notNull().$type<ProblemCategory>(),
+    description: text('description').notNull(),
+    reportedById: integer('reported_by_id').notNull().references(() => users.id),
     createdAt: createdAt(),
+    outcome: varchar('outcome', { length: 20 }).$type<'RESOLVED' | 'REDELIVER'>(),
+    resolution: text('resolution'),
+    resolvedById: integer('resolved_by_id').references(() => users.id),
+    resolvedAt: ts('resolved_at'),
   },
-  (t) => [index('delivery_status_history_delivery_idx').on(t.deliveryId, t.createdAt)],
-);
-
-export const deliveryIssues = pgTable('delivery_issues', {
-  id: serial('id').primaryKey(),
-  deliveryId: integer('delivery_id').notNull().references(() => deliveries.id),
-  reportedById: integer('reported_by_id').notNull().references(() => users.id),
-  category: varchar('category', { length: 20 }).notNull(),
-  description: text('description').notNull(),
-  clientMutationId: varchar('client_mutation_id', { length: 80 }).unique(),
-  resolvedAt: ts('resolved_at'),
-  resolvedById: integer('resolved_by_id').references(() => users.id),
-  resolution: text('resolution'),
-  createdAt: createdAt(),
-});
-
-/** Real coordinates shared by a driver's device (never simulated). */
-export const driverLocations = pgTable(
-  'driver_locations',
-  {
-    id: bigserial('id', { mode: 'number' }).primaryKey(),
-    driverId: integer('driver_id').notNull().references(() => drivers.id),
-    deliveryId: integer('delivery_id').references(() => deliveries.id),
-    latitude: doublePrecision('latitude').notNull(),
-    longitude: doublePrecision('longitude').notNull(),
-    accuracyM: doublePrecision('accuracy_m'),
-    recordedAt: ts('recorded_at').notNull(),
-    receivedAt: ts('received_at').notNull().defaultNow(),
-  },
-  (t) => [index('driver_locations_driver_idx').on(t.driverId, t.receivedAt)],
+  (t) => [
+    index('order_problems_order_idx').on(t.orderId),
+    check('order_problems_category_ck', inList(t.category, PROBLEM_CATEGORIES)),
+    check('order_problems_outcome_ck', sql`${t.outcome} is null or ${t.outcome} in ('RESOLVED', 'REDELIVER')`),
+  ],
 );
 
 /* ------------------------------------------------------------ notifications */
@@ -812,12 +655,9 @@ export const companySettings = pgTable('company_settings', {
   updatedAt: updatedAt(),
 });
 
-/* ------------------------------------------------------------------ files */
+/* ------------------------------------------------------------------ phone codes */
 
-/**
- * Uploaded images (product photos, branding, proof of delivery) kept in the
- * database. Used on serverless hosting (Vercel), where the disk is not kept.
- */
+/** One-time codes that prove a new customer owns the phone number they sign up with. */
 export const phoneVerifications = pgTable(
   'phone_verifications',
   {
@@ -838,6 +678,12 @@ export const phoneVerifications = pgTable(
   (t) => [index('phone_verifications_phone_idx').on(t.phone, t.createdAt), index('phone_verifications_ip_idx').on(t.ip, t.createdAt)],
 );
 
+/* ------------------------------------------------------------------ files */
+
+/**
+ * Uploaded images (product photos, branding) kept in the database. Used on
+ * serverless hosting (Vercel), where the disk is not kept between requests.
+ */
 export const storedFiles = pgTable('stored_files', {
   path: varchar('path', { length: 200 }).primaryKey(),
   mimeType: varchar('mime_type', { length: 40 }).notNull(),

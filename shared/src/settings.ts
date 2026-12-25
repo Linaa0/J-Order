@@ -1,3 +1,5 @@
+import { DEFAULT_DELIVERY_WAYS, type DeliveryWay } from './delivery';
+
 /**
  * Configurable business settings (stored as JSON in the company_settings table).
  * Defaults are deliberately neutral: no fees, prices or company facts are
@@ -9,7 +11,7 @@ export interface CompanySettings {
   legalName: string;
   tin: string;
   phone: string;
-  /** WhatsApp number customers send their orders to (international format). */
+  /** WhatsApp number customers send orders to; empty means the phone number above. */
   whatsapp: string;
   email: string;
   address: string;
@@ -23,32 +25,6 @@ export interface BrandingSettings {
   primaryColor: string; // hex
   accentColor: string; // hex
   logoPath: string | null; // uploaded file served from /uploads
-}
-
-export interface TruckCapacityClass {
-  label: string;
-  capacityKg: number;
-}
-
-export interface DispatchSettings {
-  /** Max straight-line distance (km) between orders that may share a trip. */
-  proximityKm: number;
-  /** Max number of customer stops per grouped delivery. */
-  maxStopsPerGroup: number;
-  /** Orders must share the same preferred delivery date to be grouped. */
-  requireSameDate: boolean;
-  /** Preferred time windows must overlap to be grouped. */
-  requireTimeWindowOverlap: boolean;
-  /** Usable share of a truck's rated capacity (e.g. 95 = 5 % safety margin). Capacity is a hard limit. */
-  loadingLimitPercent: number;
-  /** Average road speed used for ETA estimates (km/h). */
-  averageSpeedKmh: number;
-  /** Time spent at each stop for unloading / exchange (minutes). */
-  serviceMinutesPerStop: number;
-  /** Planned departure time from the depot for scheduled trips (HH:MM). */
-  defaultDepartureTime: string;
-  /** Use the configured road-routing provider when available. */
-  useRoadRouting: boolean;
 }
 
 export interface DeliveryFeeSettings {
@@ -81,11 +57,7 @@ export interface SchedulingSettings {
 export interface OrderSettings {
   /** Customers must verify their account before ordering. */
   requireVerifiedCustomer: boolean;
-  /** Orders must be fully paid before release for dispatch (pay-on-delivery methods excepted). */
-  requirePaymentBeforeDispatch: boolean;
   maxQuantityPerLine: number;
-  /** Staff must manually approve orders (if false, orders still enter PENDING for review). */
-  autoMoveToReview: boolean;
 }
 
 export interface InventorySettings {
@@ -95,8 +67,7 @@ export interface InventorySettings {
 export interface AllSettings {
   company: CompanySettings;
   branding: BrandingSettings;
-  truckCapacities: TruckCapacityClass[];
-  dispatch: DispatchSettings;
+  deliveryWays: DeliveryWay[];
   deliveryFees: DeliveryFeeSettings;
   scheduling: SchedulingSettings;
   orders: OrderSettings;
@@ -112,37 +83,24 @@ export const DEFAULT_SETTINGS: AllSettings = {
     name: 'Jibu Gas One',
     legalName: '',
     tin: '',
-    phone: '',
-    whatsapp: '+250789994422',
+    // Public contact details from jibugasone.com/contact (editable in Settings → Company).
+    phone: '+250 789 994 422',
+    whatsapp: '',
     email: '',
-    address: 'Kigali, Rwanda',
-    website: '',
+    address: 'KG 684 St, No. 58, Kacyiru, Gasabo, Kigali',
+    website: 'https://jibugasone.com',
     supportHours: '',
     currency: 'RWF',
     timezone: 'Africa/Kigali',
   },
   branding: {
-    primaryColor: '#0B3B5C',
-    accentColor: '#E8591A',
+    // Jibu Gas One brand: Jibu blue and the red "Gas One" mark.
+    primaryColor: '#005499',
+    accentColor: '#E2231A',
     logoPath: null,
   },
-  // The company's three truck categories. Editable in Settings → Fleet.
-  truckCapacities: [
-    { label: '2 tonnes', capacityKg: 2000 },
-    { label: '3.5 tonnes', capacityKg: 3500 },
-    { label: '4.5 tonnes', capacityKg: 4500 },
-  ],
-  dispatch: {
-    proximityKm: 3,
-    maxStopsPerGroup: 8,
-    requireSameDate: true,
-    requireTimeWindowOverlap: true,
-    loadingLimitPercent: 100,
-    averageSpeedKmh: 25,
-    serviceMinutesPerStop: 10,
-    defaultDepartureTime: '08:00',
-    useRoadRouting: true,
-  },
+  // First Cycle (Kigali), First Truck and Second Truck (outside Kigali). Editable in Settings → Delivery ways.
+  deliveryWays: DEFAULT_DELIVERY_WAYS,
   deliveryFees: {
     mode: 'NONE',
     flatFee: '0',
@@ -170,9 +128,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
   },
   orders: {
     requireVerifiedCustomer: false,
-    requirePaymentBeforeDispatch: true,
     maxQuantityPerLine: 200,
-    autoMoveToReview: false,
   },
   inventory: {
     defaultLowStockThreshold: 20,

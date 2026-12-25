@@ -1,28 +1,34 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
+  areaFor,
   assertTransition,
   calculateOrderTotals,
-  canManuallyTransition,
-  canTransition,
   CUSTOMER_CANCELLABLE,
+  DELIVERY_AREA_LABELS,
+  DELIVERY_WAY_EDITABLE,
+  findWay,
   formatMoney,
   formatWeight,
   haversineKm,
   isInRwanda,
   OrderValidationError,
+  PROBLEM_CATEGORY_LABELS,
+  PROBLEM_REPORT_DAYS,
+  STAFF_CANCELLABLE,
   timeToMinutes,
   TransitionError,
+  type DeliveryArea,
+  type DeliveryWayCode,
   type OrderStatus,
-  type Permission,
+  type ProblemCategory,
 } from '@jgo/shared';
 import type { Executor } from '../db/client';
 import {
   branches,
   customerAddresses,
   customers,
-  deliveryGroupOrders,
-  deliveryGroups,
   orderItems,
+  orderProblems,
   orderStatusHistory,
   orders,
   paymentMethods,
@@ -31,10 +37,11 @@ import {
   users,
 } from '../db/schema';
 import { badRequest, forbidden, notFound, unprocessable } from '../lib/errors';
+import { notifyIfTripReady, removeFromTrip } from './store';
 import { addDays, dayOfWeekKey, kigaliMinutesNow, kigaliToday } from '../lib/time';
 import type { AuthContext } from '../http/auth';
 import { audit } from './audit';
-import { assertAvailable, releaseForOrder, reserveForOrder } from './inventory';
+import { assertAvailable, releaseForOrder, reserveForOrder, returnForOrder } from './inventory';
 import { notifyStaff, notifyUser } from './notifications';
 import { nextReference } from './references';
 import { getSettings } from './settings';
@@ -44,7 +51,7 @@ export type OrderRow = typeof orders.$inferSelect;
 export async function recordOrderHistory(
   tx: Executor,
   orderId: number,
-  field: 'STATUS' | 'PAYMENT' | 'CLASSIFICATION',
+  field: 'STATUS' | 'PAYMENT' | 'CLASSIFICATION' | 'DELIVERY_WAY',
   fromValue: string | null,
   toValue: string,
   actorId: number | null,
@@ -254,7 +261,7 @@ export async function createOrder(tx: Executor, actor: AuthContext, customerId: 
   );
 
   const orderNumber = await nextReference(tx, 'order');
-  const initialStatus: OrderStatus = settings.orders.autoMoveToReview ? 'UNDER_REVIEW' : 'PENDING';
+  const initialStatus: OrderStatus = 'NEW';
   const [order] = await tx
     .insert(orders)
     .values({
@@ -274,6 +281,7 @@ export async function createOrder(tx: Executor, actor: AuthContext, customerId: 
       preferredWindowEnd: input.preferredWindowEnd ?? null,
       paymentMethodId: method.id,
       status: initialStatus,
+      deliveryArea: areaFor(address.district, address.lat, address.lng),
       paymentStatus: totals.total === '0.00' ? 'PAID' : 'UNPAID',
       totalQuantity: totals.totalQuantity,
       totalWeightKg: totals.totalWeightKg,
@@ -313,7 +321,7 @@ export async function createOrder(tx: Executor, actor: AuthContext, customerId: 
   await notifyOrderCustomer(tx, order, 'ORDER_RECEIVED', { total: formatMoney(order.total) });
   await notifyStaff(
     tx,
-    'orders.review',
+    'orders.accept',
     'STAFF_NEW_ORDER',
     { orderNumber, customerName: customer.displayName, total: formatMoney(order.total), weight: formatWeight(order.totalWeightKg) },
     `/admin/orders/${order.id}`,
@@ -321,174 +329,244 @@ export async function createOrder(tx: Executor, actor: AuthContext, customerId: 
   return { order, duplicate: false };
 }
 
-/* ---------------------------------------------------------- transitions */
+/* ------------------------------------------------------------- the flow */
 
-const TRANSITION_PERMISSION: Partial<Record<OrderStatus, Permission>> = {
-  UNDER_REVIEW: 'orders.review',
-  APPROVED: 'orders.review',
-  REJECTED: 'orders.review',
-  PROCESSING: 'orders.process',
-  READY_FOR_DISPATCH: 'orders.process',
-  CANCELLED: 'orders.cancel',
-};
-
-export async function activeGroupOf(tx: Executor, orderId: number) {
-  const [row] = await tx
-    .select({ groupId: deliveryGroupOrders.groupId, status: deliveryGroups.status, reference: deliveryGroups.reference, linkId: deliveryGroupOrders.id })
-    .from(deliveryGroupOrders)
-    .innerJoin(deliveryGroups, eq(deliveryGroups.id, deliveryGroupOrders.groupId))
-    .where(and(eq(deliveryGroupOrders.orderId, orderId), eq(deliveryGroupOrders.active, true)));
-  return row ?? null;
-}
-
-/**
- * Staff-initiated status change. Performs all side effects (stock
- * reservation/release, group removal, notifications) in the caller's transaction.
- */
-export async function transitionOrder(
-  tx: Executor,
-  actor: AuthContext,
-  orderId: number,
-  to: OrderStatus,
-  reason?: string | null,
-  hooks: { removeFromGroup?: (tx: Executor, orderId: number, actor: AuthContext, reason: string) => Promise<void> } = {},
-) {
-  const order = await lockOrder(tx, orderId);
-  const perm = TRANSITION_PERMISSION[to];
-  if (!perm) throw unprocessable('This status is set automatically by dispatch and delivery operations.', 'INVALID_TRANSITION');
-  if (!actor.permissions.has(perm)) throw forbidden(`You are not allowed to set orders to ${to.replace(/_/g, ' ').toLowerCase()}.`);
-  if (!canManuallyTransition(order.status, to)) {
-    throw unprocessable(
-      canTransition(order.status, to)
-        ? `This change is made automatically by dispatch / delivery operations.`
-        : `An order that is ${order.status.replace(/_/g, ' ').toLowerCase()} cannot be moved to ${to.replace(/_/g, ' ').toLowerCase()}.`,
-      'INVALID_TRANSITION',
-    );
-  }
-  const settings = await getSettings(tx);
-  const [method] = await tx.select().from(paymentMethods).where(eq(paymentMethods.id, order.paymentMethodId));
+function check(from: OrderStatus, to: OrderStatus) {
   try {
-    assertTransition(order.status, to, {
-      paymentStatus: order.paymentStatus,
-      payOnDelivery: !!method?.payOnDelivery,
-      requirePaymentBeforeDispatch: settings.orders.requirePaymentBeforeDispatch,
-      reason,
-    });
+    assertTransition(from, to);
   } catch (e) {
     if (e instanceof TransitionError) throw unprocessable(e.message, e.code);
     throw e;
   }
-
-  const patch: Partial<typeof orders.$inferInsert> = { status: to, updatedAt: new Date() };
-
-  if (to === 'APPROVED') {
-    await reserveForOrder(tx, order.id);
-    patch.reviewedById = actor.user.id;
-    patch.reviewedAt = new Date();
-  }
-  if (to === 'REJECTED') {
-    patch.rejectionReason = reason!.trim();
-    patch.reviewedById = actor.user.id;
-    patch.reviewedAt = new Date();
-  }
-  if (to === 'CANCELLED') {
-    patch.cancellationReason = reason!.trim();
-    const group = await activeGroupOf(tx, order.id);
-    if (group) {
-      if (group.status !== 'CONFIRMED')
-        throw unprocessable(
-          `Order is part of ${group.reference}, which already has a truck assigned. Remove it from the delivery first.`,
-          'IN_DELIVERY',
-        );
-      if (!hooks.removeFromGroup) throw unprocessable('Remove the order from its delivery group first.', 'IN_GROUP');
-      await hooks.removeFromGroup(tx, order.id, actor, `Order cancelled: ${reason}`);
-    }
-    await releaseForOrder(tx, order.id);
-  }
-  if (to === 'READY_FOR_DISPATCH' && order.status === 'FAILED_DELIVERY') {
-    patch.classification = 'SINGLE';
-  }
-
-  await tx.update(orders).set(patch).where(eq(orders.id, order.id));
-  await recordOrderHistory(tx, order.id, 'STATUS', order.status, to, actor.user.id, reason ?? null);
-  await audit(tx, actor, {
-    action: `order.status.${to.toLowerCase()}`,
-    entityType: 'order',
-    entityId: order.id,
-    summary: `${order.orderNumber}: ${order.status} → ${to}${reason ? ` (${reason})` : ''}`,
-    changes: { from: order.status, to, reason: reason ?? null },
-  });
-
-  // Notifications
-  if (to === 'APPROVED') {
-    await notifyOrderCustomer(tx, order, 'ORDER_APPROVED');
-    if (order.paymentStatus !== 'PAID' && !method?.payOnDelivery) {
-      await notifyOrderCustomer(tx, order, 'PAYMENT_PENDING', { outstanding: formatMoney(String(Number(order.total) - Number(order.amountPaid))) });
-    }
-  } else if (to === 'REJECTED') {
-    await notifyOrderCustomer(tx, order, 'ORDER_REJECTED', { reason });
-  } else if (to === 'CANCELLED') {
-    await notifyOrderCustomer(tx, order, 'ORDER_CANCELLED', { reason });
-    const [verified] = await tx
-      .select({ id: payments.id })
-      .from(payments)
-      .where(and(eq(payments.orderId, order.id), eq(payments.status, 'VERIFIED')));
-    if (verified) {
-      await notifyStaff(tx, 'payments.refund', 'PAYMENT_PENDING', { orderNumber: order.orderNumber, outstanding: 'refund review required' }, `/admin/orders/${order.id}`);
-    }
-  } else if (to === 'PROCESSING' && order.status === 'APPROVED') {
-    await notifyOrderCustomer(tx, order, 'PREPARATION_STARTED');
-  } else if (to === 'READY_FOR_DISPATCH') {
-    await notifyStaff(
-      tx,
-      'dispatch.view',
-      'STAFF_READY_FOR_DISPATCH',
-      { orderNumber: order.orderNumber, weight: formatWeight(order.totalWeightKg) },
-      '/admin/dispatch',
-    );
-  }
-  const [updated] = await tx.select().from(orders).where(eq(orders.id, order.id));
-  return updated;
 }
 
-/** System status change used by dispatch / delivery services (validated against the state machine). */
-export async function setOrderStatusSystem(
+/** Moves an order to a new status and writes its history line. */
+async function moveTo(
   tx: Executor,
-  orderId: number,
+  order: OrderRow,
   to: OrderStatus,
   actorId: number | null,
-  reason?: string | null,
+  reason: string | null,
   extra: Partial<typeof orders.$inferInsert> = {},
 ) {
-  const order = await lockOrder(tx, orderId);
-  if (order.status === to) return order;
-  if (!canTransition(order.status, to)) {
-    throw unprocessable(`Order ${order.orderNumber} cannot move from ${order.status} to ${to}.`, 'INVALID_TRANSITION');
-  }
-  await tx.update(orders).set({ status: to, updatedAt: new Date(), ...extra }).where(eq(orders.id, orderId));
-  await recordOrderHistory(tx, orderId, 'STATUS', order.status, to, actorId, reason ?? null);
-  return { ...order, status: to };
+  check(order.status, to);
+  await tx.update(orders).set({ status: to, updatedAt: new Date(), ...extra }).where(eq(orders.id, order.id));
+  await recordOrderHistory(tx, order.id, 'STATUS', order.status, to, actorId, reason);
 }
 
+/** Checks that a delivery way exists, is active and serves the order's area. */
+async function validateWay(tx: Executor, area: DeliveryArea, code: DeliveryWayCode) {
+  const settings = await getSettings(tx);
+  const way = findWay(settings.deliveryWays, code);
+  if (!way || !way.active) throw badRequest('Choose one of the available delivery ways.');
+  if (way.area !== area)
+    throw badRequest(`${way.label} only delivers ${way.area === 'KIGALI' ? 'in Kigali' : 'outside Kigali'}. Choose a delivery way for ${DELIVERY_AREA_LABELS[area]}.`);
+  return way;
+}
+
+/**
+ * Sales accepts a new order and chooses how it will travel. Stock is set
+ * aside. If the order is already paid it goes straight to the store,
+ * otherwise Finance is asked to confirm payment.
+ */
+export async function acceptOrder(tx: Executor, actor: AuthContext, orderId: number, input: { deliveryArea: DeliveryArea; deliveryWay: DeliveryWayCode }) {
+  const order = await lockOrder(tx, orderId);
+  if (order.status !== 'NEW') throw unprocessable('This order has already been accepted or closed.', 'INVALID_TRANSITION');
+  const way = await validateWay(tx, input.deliveryArea, input.deliveryWay);
+  await reserveForOrder(tx, order.id);
+  const paid = order.paymentStatus === 'PAID';
+  const to: OrderStatus = paid ? 'READY_AT_STORE' : 'AWAITING_PAYMENT';
+  await moveTo(tx, order, to, actor.user.id, `Accepted — ${way.label}, ${DELIVERY_AREA_LABELS[input.deliveryArea]}`, {
+    deliveryArea: input.deliveryArea,
+    deliveryWay: way.code,
+    reviewedById: actor.user.id,
+    reviewedAt: new Date(),
+  });
+  await recordOrderHistory(tx, order.id, 'DELIVERY_WAY', null, way.code, actor.user.id, null);
+  await audit(tx, actor, {
+    action: 'order.accept',
+    entityType: 'order',
+    entityId: order.id,
+    summary: `${order.orderNumber} accepted by ${actor.user.fullName}: ${way.label} (${DELIVERY_AREA_LABELS[input.deliveryArea]})`,
+  });
+  await notifyOrderCustomer(tx, order, 'ORDER_ACCEPTED', { outstanding: formatMoney(String(Number(order.total) - Number(order.amountPaid))) });
+  if (!paid) {
+    await notifyStaff(tx, 'payments.verify', 'STAFF_PAYMENT_TO_CHECK', { orderNumber: order.orderNumber, total: formatMoney(order.total) }, `/admin/orders/${order.id}`);
+  }
+  return to;
+}
+
+/** Sales changes the delivery way while the order is still in the store. */
+export async function changeDeliveryWay(tx: Executor, actor: AuthContext, orderId: number, input: { deliveryArea: DeliveryArea; deliveryWay: DeliveryWayCode }) {
+  const order = await lockOrder(tx, orderId);
+  if (!DELIVERY_WAY_EDITABLE.includes(order.status))
+    throw unprocessable('The delivery way can only be changed while the order is still in the store.', 'NOT_EDITABLE');
+  const way = await validateWay(tx, input.deliveryArea, input.deliveryWay);
+  if (way.code === order.deliveryWay && input.deliveryArea === order.deliveryArea) return;
+  // A trip holds one delivery way, so an order that changes way leaves its planned trip.
+  if (order.handoverId && way.code !== order.deliveryWay) await removeFromTrip(tx, actor, order.id, 'Delivery way changed');
+  await tx.update(orders).set({ deliveryArea: input.deliveryArea, deliveryWay: way.code, updatedAt: new Date() }).where(eq(orders.id, order.id));
+  await recordOrderHistory(tx, order.id, 'DELIVERY_WAY', order.deliveryWay, way.code, actor.user.id, null);
+  await audit(tx, actor, {
+    action: 'order.delivery_way',
+    entityType: 'order',
+    entityId: order.id,
+    summary: `${order.orderNumber}: delivery way changed to ${way.label} (${DELIVERY_AREA_LABELS[input.deliveryArea]})`,
+    changes: { from: order.deliveryWay, to: way.code },
+  });
+}
+
+/** Sales cancels an order that has not left the store. Reserved stock is released. */
+export async function cancelOrder(tx: Executor, actor: AuthContext, orderId: number, reason: string) {
+  const order = await lockOrder(tx, orderId);
+  if (!reason?.trim()) throw badRequest('Give a reason for cancelling.');
+  if (!STAFF_CANCELLABLE.includes(order.status))
+    throw unprocessable('Only orders that have not left the store can be cancelled.', 'NOT_CANCELLABLE');
+  if (order.handoverId) await removeFromTrip(tx, actor, order.id, 'Order cancelled');
+  await releaseForOrder(tx, order.id);
+  await moveTo(tx, order, 'CANCELLED', actor.user.id, reason.trim(), { cancellationReason: reason.trim() });
+  await audit(tx, actor, { action: 'order.cancel', entityType: 'order', entityId: order.id, summary: `${order.orderNumber} cancelled: ${reason}` });
+  await notifyOrderCustomer(tx, order, 'ORDER_CANCELLED', { reason });
+  const [verified] = await tx.select({ id: payments.id }).from(payments).where(and(eq(payments.orderId, order.id), eq(payments.status, 'VERIFIED')));
+  if (verified) {
+    await notifyStaff(tx, 'payments.refund', 'STAFF_PAYMENT_TO_CHECK', { orderNumber: order.orderNumber, total: 'refund needed (order cancelled)' }, `/admin/orders/${order.id}`);
+  }
+}
+
+/**
+ * Keeps the order in step with its payment: once Finance has confirmed full
+ * payment it moves to the store; if a confirmed payment is later reversed it
+ * goes back to Finance. Called whenever the payment status changes.
+ */
+export async function syncOrderWithPayment(tx: Executor, orderId: number, actorId: number | null) {
+  const order = await lockOrder(tx, orderId);
+  if (order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PAID') {
+    await moveTo(tx, order, 'READY_AT_STORE', actorId, 'Payment confirmed by Finance');
+    await notifyOrderCustomer(tx, order, 'ORDER_READY');
+    await notifyIfTripReady(tx, order.handoverId);
+  } else if (order.status === 'READY_AT_STORE' && order.paymentStatus !== 'PAID') {
+    await moveTo(tx, order, 'AWAITING_PAYMENT', actorId, 'Payment no longer confirmed');
+  }
+}
+
+/** A customer cancels their own order before Sales has accepted it. */
 export async function customerCancel(tx: Executor, actor: AuthContext, orderId: number, reason: string) {
   const order = await lockOrder(tx, orderId);
   if (order.customerId !== actor.customerId) throw notFound('Order');
   if (!CUSTOMER_CANCELLABLE.includes(order.status)) {
-    throw unprocessable('This order is already being processed. Please contact customer support to cancel it.', 'NOT_CANCELLABLE');
+    throw unprocessable('Our sales team has already accepted this order. Call us to cancel it.', 'NOT_CANCELLABLE');
   }
   if (!reason?.trim()) throw badRequest('Please tell us why you are cancelling.');
-  await tx
-    .update(orders)
-    .set({ status: 'CANCELLED', cancellationReason: reason.trim(), updatedAt: new Date() })
-    .where(eq(orders.id, order.id));
-  await recordOrderHistory(tx, order.id, 'STATUS', order.status, 'CANCELLED', actor.user.id, `Cancelled by customer: ${reason}`);
+  await moveTo(tx, order, 'CANCELLED', actor.user.id, `Cancelled by customer: ${reason.trim()}`, { cancellationReason: reason.trim() });
+  await audit(tx, actor, { action: 'order.customer_cancel', entityType: 'order', entityId: order.id, summary: `${order.orderNumber} cancelled by customer: ${reason}` });
+  await notifyOrderCustomer(tx, order, 'ORDER_CANCELLED', { reason });
+}
+
+/** The customer (or Sales, on their behalf) confirms the gas arrived as expected. */
+export async function confirmReceived(tx: Executor, actor: AuthContext, orderId: number, onBehalf: boolean) {
+  const order = await lockOrder(tx, orderId);
+  if (!onBehalf && order.customerId !== actor.customerId) throw notFound('Order');
+  if (order.status !== 'ON_THE_WAY') throw unprocessable('Only orders on the way can be confirmed as received.', 'INVALID_TRANSITION');
+  await moveTo(tx, order, 'DELIVERED', actor.user.id, onBehalf ? `Receipt confirmed by ${actor.user.fullName} for the customer` : 'Received — confirmed by customer', {
+    deliveredAt: new Date(),
+  });
   await audit(tx, actor, {
-    action: 'order.customer_cancel',
+    action: 'order.received',
     entityType: 'order',
     entityId: order.id,
-    summary: `${order.orderNumber} cancelled by customer: ${reason}`,
+    summary: `${order.orderNumber} received${onBehalf ? ` (confirmed by ${actor.user.fullName} for the customer)` : ''}`,
   });
-  await notifyOrderCustomer(tx, order, 'ORDER_CANCELLED', { reason });
+  if (onBehalf) await notifyOrderCustomer(tx, order, 'ORDER_DELIVERED');
+}
+
+/** The customer reports a problem; it goes to Sales. */
+export async function reportProblem(
+  tx: Executor,
+  actor: AuthContext,
+  orderId: number,
+  input: { category: ProblemCategory; description: string },
+  onBehalf = false,
+) {
+  const order = await lockOrder(tx, orderId);
+  if (!onBehalf && order.customerId !== actor.customerId) throw notFound('Order');
+  if (!input.description?.trim()) throw badRequest('Describe the problem so our team can help.');
+  if (order.status === 'DELIVERED') {
+    const since = order.deliveredAt ? (Date.now() - order.deliveredAt.getTime()) / 86_400_000 : 0;
+    if (since > PROBLEM_REPORT_DAYS)
+      throw unprocessable(`Problems can be reported up to ${PROBLEM_REPORT_DAYS} days after delivery. Please call us.`, 'TOO_LATE');
+  } else if (order.status !== 'ON_THE_WAY') {
+    throw unprocessable(
+      order.status === 'PROBLEM_REPORTED' ? 'A problem is already open for this order. Our sales team will contact you.' : 'Problems can be reported once your gas has left the store.',
+      'INVALID_TRANSITION',
+    );
+  }
+  await tx.insert(orderProblems).values({ orderId: order.id, category: input.category, description: input.description.trim(), reportedById: actor.user.id });
+  await moveTo(tx, order, 'PROBLEM_REPORTED', actor.user.id, `${PROBLEM_CATEGORY_LABELS[input.category]}: ${input.description.trim()}`);
+  await audit(tx, actor, {
+    action: 'order.problem',
+    entityType: 'order',
+    entityId: order.id,
+    summary: `${order.orderNumber}: problem reported — ${PROBLEM_CATEGORY_LABELS[input.category]}`,
+  });
+  const c = await customerContact(tx, order.customerId);
+  await notifyStaff(
+    tx,
+    'orders.problems',
+    'STAFF_PROBLEM_REPORTED',
+    { orderNumber: order.orderNumber, customerName: c?.name, category: PROBLEM_CATEGORY_LABELS[input.category], categoryCode: input.category, description: input.description.trim() },
+    `/admin/orders/${order.id}`,
+  );
+}
+
+/**
+ * Sales closes a reported problem: either it is solved, or the order goes
+ * back to the store to be delivered again (stock is set aside again; if the
+ * first cylinders came back they are returned to stock).
+ */
+export async function resolveProblem(
+  tx: Executor,
+  actor: AuthContext,
+  orderId: number,
+  input: { outcome: 'RESOLVED' | 'REDELIVER'; resolution: string; cylindersReturned?: boolean },
+) {
+  const order = await lockOrder(tx, orderId);
+  if (order.status !== 'PROBLEM_REPORTED') throw unprocessable('This order has no open problem.', 'INVALID_TRANSITION');
+  if (!input.resolution?.trim()) throw badRequest('Write what was done, so the customer and the team can see it.');
+  const [problem] = await tx
+    .select()
+    .from(orderProblems)
+    .where(and(eq(orderProblems.orderId, order.id), sql`${orderProblems.resolvedAt} is null`))
+    .orderBy(desc(orderProblems.id))
+    .limit(1);
+  if (problem) {
+    await tx
+      .update(orderProblems)
+      .set({ outcome: input.outcome, resolution: input.resolution.trim(), resolvedById: actor.user.id, resolvedAt: new Date() })
+      .where(eq(orderProblems.id, problem.id));
+  }
+  if (input.outcome === 'RESOLVED') {
+    await moveTo(tx, order, 'RESOLVED', actor.user.id, input.resolution.trim());
+    await notifyOrderCustomer(tx, order, 'PROBLEM_RESOLVED', { resolution: input.resolution.trim() });
+  } else {
+    if (input.cylindersReturned) await returnForOrder(tx, order.id, actor.user.id, `Returned from ${order.orderNumber} before delivering again`);
+    await reserveForOrder(tx, order.id);
+    await moveTo(tx, order, 'READY_AT_STORE', actor.user.id, `Deliver again: ${input.resolution.trim()}`, { handoverId: null, deliveredAt: null });
+    await notifyOrderCustomer(tx, order, 'ORDER_REDELIVERY', { resolution: input.resolution.trim() });
+    const settings = await getSettings(tx);
+    await notifyStaff(
+      tx,
+      'orders.accept',
+      'STAFF_ORDER_TO_PLAN',
+      { orderNumber: order.orderNumber, way: findWay(settings.deliveryWays, order.deliveryWay)?.label ?? '—', weight: formatWeight(order.totalWeightKg) },
+      '/admin/sales?tab=trips',
+    );
+  }
+  await audit(tx, actor, {
+    action: 'order.problem_resolved',
+    entityType: 'order',
+    entityId: order.id,
+    summary: `${order.orderNumber}: ${input.outcome === 'RESOLVED' ? 'problem resolved' : 'sent back to the store to deliver again'} — ${input.resolution.trim()}`,
+  });
 }
 
 export async function getUserName(tx: Executor, id: number | null) {

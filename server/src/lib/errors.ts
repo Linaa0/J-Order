@@ -26,18 +26,12 @@ export function translateDbError(err: unknown): AppError | null {
   const constraint = e?.constraint ?? e?.cause?.constraint ?? '';
   if (code === '23505') {
     const map: Record<string, string> = {
-      delivery_group_orders_one_active_uq: 'One or more orders already belong to another active delivery group.',
-      deliveries_truck_open_uq: 'This truck is already booked on another open delivery.',
-      deliveries_driver_open_uq: 'This driver is already assigned to another open delivery.',
-      delivery_stops_order_active_uq: 'This order is already on another active delivery.',
       inventory_movements_delivery_once_uq: 'Stock for this delivery has already been deducted.',
       payments_provider_ref_uq: 'A payment with this transaction reference has already been recorded.',
       users_email_lower_uq: 'An account with this email address already exists.',
       users_phone_uq: 'An account with this phone number already exists.',
-      trucks_registration_number_unique: 'A truck with this registration number already exists.',
-      trucks_code_unique: 'A truck with this ID already exists.',
       products_sku_unique: 'A product with this SKU already exists.',
-      drivers_license_number_unique: 'A driver with this licence number already exists.',
+      handovers_reference_unique: 'This handover was already recorded.',
     };
     return conflict(map[constraint] ?? 'This record conflicts with an existing one.', 'DUPLICATE', { constraint });
   }
@@ -46,7 +40,6 @@ export function translateDbError(err: unknown): AppError | null {
       inventory_reserved_ck: 'Not enough stock available.',
       inventory_nonneg_ck: 'Stock cannot go below zero.',
       orders_amounts_ck: 'Payments cannot exceed the order total.',
-      delivery_stops_outcome_ck: 'A delivery outcome must be recorded before completing a stop.',
     };
     return unprocessable(map[constraint] ?? 'The data violates a business rule.', 'CONSTRAINT', { constraint });
   }

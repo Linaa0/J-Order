@@ -2,43 +2,21 @@ import { Router, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { CUSTOMER_TYPES, LANGUAGES, looksLikeEmail, normalizePhone } from '@jgo/shared';
+import { CUSTOMER_TYPES } from '@jgo/shared';
 import { getDb } from '../db/client';
 import { customerAddresses, customers, phoneVerifications, roles, sessions, users, verificationTokens } from '../db/schema';
 import { config, isTest } from '../config';
 import { AppError, badRequest, conflict, unauthorized } from '../lib/errors';
 import { burnPasswordCheck, hashPassword, isStrongPassword, PASSWORD_RULES, randomToken, sha256, verifyPassword } from '../lib/crypto';
 import { logger } from '../lib/logger';
-import { optionalText, parse, phoneSchema } from '../lib/validate';
+import { normalizePhone, optionalText, parse, phoneSchema } from '../lib/validate';
+import { PLACEHOLDER_EMAIL_DOMAIN } from './admin/customers';
+import { codeChannels, deliverCode, isUndeliverable } from '../services/messaging';
 import { authOf, withTx } from '../http/util';
 import { requireAuth, SESSION_COOKIE } from '../http/auth';
 import { audit } from '../services/audit';
 import { outboundMessages } from '../db/schema';
-import { codeChannels, deliverCode } from '../services/messaging';
 import crypto from 'node:crypto';
-
-/** Customers who sign up with a phone number only get an undeliverable placeholder e-mail (RFC 2606 ".invalid"). */
-const phoneOnlyEmail = (phone: string) => `${phone.replace(/\D/g, '')}@phone.invalid`;
-
-/** Finds the account for an e-mail address or a phone number written in any common way. */
-async function findUserByIdentifier(identifier: string) {
-  const db = getDb();
-  const id = identifier.trim();
-  if (looksLikeEmail(id)) {
-    const [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${id.toLowerCase()}`);
-    return u;
-  }
-  const phone = normalizePhone(id);
-  if (!phone) return undefined;
-  // Older records may hold the number as typed (e.g. 0788123456); compare digits too.
-  const local = '0' + phone.slice(4);
-  const [u] = await db
-    .select()
-    .from(users)
-    .where(sql`${users.phone} = ${phone} or ${users.phone} = ${phone.slice(1)} or ${users.phone} = ${local}`);
-  return u;
-}
-
 
 export const authRouter = Router();
 
@@ -60,17 +38,32 @@ const tinSchema = z
   .nullable()
   .transform((v) => v || null);
 
+/**
+ * Self sign-up is deliberately short: name, phone number and password.
+ * E-mail is optional (many customers order by phone only) and the delivery
+ * location is captured at checkout. Business details (TIN, purchase code)
+ * are optional extras that staff or the customer can add later.
+ */
 const registerSchema = z
   .object({
-    customerType: z.enum(CUSTOMER_TYPES),
-    fullName: z.string().trim().min(2).max(160),
+    customerType: z.enum(CUSTOMER_TYPES).default('INDIVIDUAL'),
+    fullName: z.string().trim().min(2, 'Enter your full name').max(160),
     businessName: optionalText(200),
-    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(160).optional().nullable().or(z.literal('')).transform((v) => v || null),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(160)
+      .optional()
+      .nullable()
+      .transform((v) => v || null)
+      .refine((v) => v === null || /^\S+@\S+\.\S+$/.test(v), 'Enter a valid email address'),
     phone: phoneSchema,
     tin: tinSchema,
-    language: z.enum(LANGUAGES).optional(),
     purchaseCode: optionalText(50),
     password: passwordSchema,
+    /** Language chosen on the device, so the first messages already arrive in it. */
+    language: z.enum(['en', 'rw', 'fr', 'sw']).optional(),
     /** Proof from /verify-phone/check; required when phone verification is on. */
     phoneVerificationToken: z.string().trim().max(100).optional().nullable(),
     address: z
@@ -86,8 +79,7 @@ const registerSchema = z
       .optional()
       .nullable(),
   })
-  .refine((v) => v.customerType !== 'BUSINESS' || !!v.businessName, { message: 'Business name is required', path: ['businessName'] })
-  .refine((v) => v.customerType !== 'BUSINESS' || !!v.tin, { message: 'TIN is required for business accounts', path: ['tin'] });
+  .refine((v) => v.customerType !== 'BUSINESS' || !!v.businessName, { message: 'Business name is required', path: ['businessName'] });
 
 function setSessionCookie(res: Response, token: string) {
   res.cookie(SESSION_COOKIE, token, {
@@ -162,7 +154,7 @@ const signupCodeHash = (id: number, phone: string, code: string) => sha256(`sign
 
 const CODE_TEXT: Record<string, (code: string) => string> = {
   en: (c) => `Jibu Gas One: your verification code is ${c}. It expires in ${CODE_TTL_MIN} minutes. Never share it with anyone.`,
-  rw: (c) => `Jibu Gas One: kode yawe yo kwemeza ni ${c}. Izarangira mu minota ${CODE_TTL_MIN}. Ntuzayibwire undi muntu.`,
+  rw: (c) => `Jibu Gas One: kode yawe yo kwemeza ni ${c}. Izarangira mu minota ${CODE_TTL_MIN}. Ntuzayihe undi muntu.`,
   fr: (c) => `Jibu Gas One : votre code de vérification est ${c}. Il expire dans ${CODE_TTL_MIN} minutes. Ne le partagez avec personne.`,
   sw: (c) => `Jibu Gas One: msimbo wako wa uthibitisho ni ${c}. Unaisha baada ya dakika ${CODE_TTL_MIN}. Usimpe mtu yeyote.`,
 };
@@ -176,10 +168,10 @@ authRouter.get('/signup-options', (_req, res) => {
 
 /** Sends a 6-digit code to a phone number that is not registered yet. WhatsApp first, then SMS. */
 authRouter.post('/verify-phone/send', authLimiter, async (req, res) => {
-  const input = parse(z.object({ phone: phoneSchema, channel: z.enum(['WHATSAPP', 'SMS']).optional(), language: z.enum(LANGUAGES).optional() }), req.body);
+  const input = parse(z.object({ phone: phoneSchema, channel: z.enum(['WHATSAPP', 'SMS']).optional(), language: z.enum(['en', 'rw', 'fr', 'sw']).optional() }), req.body);
   const db = getDb();
   const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
-  if (taken) throw conflict('An account with this phone number already exists. Try signing in or resetting your password.', 'DUPLICATE_PHONE');
+  if (taken) throw conflict('This phone number already has an account. Sign in instead, or call us if you have forgotten your password.', 'DUPLICATE', { fields: { phone: 'This phone number already has an account' } });
 
   const hourAgo = new Date(Date.now() - 3600_000);
   const recent = await db
@@ -207,24 +199,18 @@ authRouter.post('/verify-phone/send', authLimiter, async (req, res) => {
     .returning({ id: phoneVerifications.id });
   let channel;
   try {
-    channel = await deliverCode(input.phone, code, (CODE_TEXT[input.language ?? 'rw'] ?? CODE_TEXT.en)(code), input.channel);
+    channel = await deliverCode(input.phone, code, (CODE_TEXT[input.language ?? 'en'] ?? CODE_TEXT.en)(code), input.channel);
   } catch (e) {
     await db.delete(phoneVerifications).where(eq(phoneVerifications.id, row.id));
     const none = e instanceof Error && e.message === 'NO_CODE_CHANNEL';
     throw new AppError(
       503,
       none ? 'VERIFICATION_UNAVAILABLE' : 'CODE_NOT_DELIVERED',
-      none ? 'Phone verification is not available right now. Please contact the company.' : 'We could not send the code. Check the number and try again.',
+      none ? 'Phone verification is not available right now. Please contact us.' : 'We could not send the code. Check the number and try again.',
     );
   }
   await db.update(phoneVerifications).set({ codeHash: signupCodeHash(row.id, input.phone, code), channel }).where(eq(phoneVerifications.id, row.id));
-  res.json({
-    ok: true,
-    channel,
-    expiresInMinutes: CODE_TTL_MIN,
-    resendInSeconds: RESEND_SECONDS,
-    devCode: config.DEV_EXPOSE_TOKENS ? code : undefined,
-  });
+  res.json({ ok: true, channel, expiresInMinutes: CODE_TTL_MIN, resendInSeconds: RESEND_SECONDS, devCode: config.DEV_EXPOSE_TOKENS ? code : undefined });
 });
 
 /** Checks the code. A correct code returns a one-time proof that /register accepts. */
@@ -252,15 +238,18 @@ authRouter.post('/verify-phone/check', authLimiter, async (req, res) => {
 authRouter.post('/register', authLimiter, async (req, res) => {
   const input = parse(registerSchema, req.body);
   const passwordHash = await hashPassword(input.password);
+  const email = input.email ?? `${input.phone.replace(/\D/g, '')}.${randomToken(4).toLowerCase().replace(/[^a-z0-9]/g, '')}@${PLACEHOLDER_EMAIL_DOMAIN}`;
   const result = await withTx(async (tx) => {
     const [role] = await tx.select().from(roles).where(eq(roles.code, 'CUSTOMER'));
     if (!role) throw new Error('Customer role missing — run db:bootstrap');
+    const [samePhone] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
+    const [samePhoneCustomer] = samePhone ? [samePhone] : await tx.select({ id: customers.id }).from(customers).where(eq(customers.phone, input.phone));
+    if (samePhoneCustomer)
+      throw conflict('This phone number already has an account. Sign in instead, or call us if you have forgotten your password.', 'DUPLICATE', { fields: { phone: 'This phone number already has an account' } });
     if (input.email) {
       const [existing] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${input.email}`);
-      if (existing) throw conflict('An account with this email already exists. Try signing in or resetting your password.', 'DUPLICATE_EMAIL');
+      if (existing) throw conflict('An account with this email already exists. Sign in instead, or reset your password.', 'DUPLICATE', { fields: { email: 'This email already has an account' } });
     }
-    const [phoneTaken] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
-    if (phoneTaken) throw conflict('An account with this phone number already exists. Try signing in or resetting your password.', 'DUPLICATE_PHONE');
     let phoneVerifiedAt: Date | null = null;
     if (input.phoneVerificationToken) {
       // Single use: the proof is consumed together with the account creation.
@@ -281,10 +270,9 @@ authRouter.post('/register', authLimiter, async (req, res) => {
     } else if (phoneVerificationRequired()) {
       throw badRequest('Please confirm your phone number with the code we send you.', undefined, 'PHONE_NOT_VERIFIED');
     }
-    const email = input.email ?? phoneOnlyEmail(input.phone);
     const [user] = await tx
       .insert(users)
-      .values({ email, phone: input.phone, phoneVerifiedAt, fullName: input.fullName, passwordHash, roleId: role.id, preferredLanguage: input.language ?? 'rw' })
+      .values({ email, phone: input.phone, phoneVerifiedAt, fullName: input.fullName, passwordHash, roleId: role.id, language: input.language ?? 'en' })
       .returning();
     const [customer] = await tx
       .insert(customers)
@@ -321,22 +309,35 @@ authRouter.post('/register', authLimiter, async (req, res) => {
   res.status(201).json({ ok: true, devVerificationLink: devLink });
 });
 
-/** Sign in with an e-mail address or a phone number (`identifier`; `email` is accepted for older clients). */
+/** Sign in with either a phone number or an e-mail address (`identifier`; `email` is accepted for older clients). */
 const loginSchema = z
-  .object({ identifier: z.string().trim().min(3).max(160).optional(), email: z.string().trim().min(3).max(160).optional(), password: z.string().min(1).max(200) })
-  .refine((v) => !!(v.identifier || v.email), { message: 'Enter your phone number or e-mail address', path: ['identifier'] });
+  .object({ identifier: z.string().trim().max(160).optional(), email: z.string().trim().max(160).optional(), password: z.string().min(1).max(200) })
+  .refine((v) => (v.identifier || v.email || '').length >= 3, { message: 'Enter your phone number or email', path: ['identifier'] });
+
+const BAD_LOGIN = 'Incorrect phone number, email or password.';
+
+async function findUserByIdentifier(identifier: string) {
+  const db = getDb();
+  const id = identifier.trim();
+  if (id.includes('@')) {
+    const [u] = await db.select().from(users).where(sql`lower(${users.email}) = ${id.toLowerCase()}`);
+    return u;
+  }
+  const [u] = await db.select().from(users).where(eq(users.phone, normalizePhone(id)));
+  return u;
+}
 
 authRouter.post('/login', authLimiter, async (req, res) => {
-  const input = parse(loginSchema, req.body);
-  const password = input.password;
+  const body = parse(loginSchema, req.body);
+  const password = body.password;
   const db = getDb();
-  const user = await findUserByIdentifier((input.identifier || input.email)!);
+  const user = await findUserByIdentifier(body.identifier || body.email || '');
   if (!user) {
     await burnPasswordCheck(password);
-    throw unauthorized('Incorrect phone number, e-mail or password.', 'BAD_CREDENTIALS');
+    throw unauthorized(BAD_LOGIN);
   }
   if (user.lockedUntil && user.lockedUntil > new Date()) {
-    throw unauthorized('This account is temporarily locked after several failed attempts. Try again in 15 minutes or reset your password.', 'LOCKED');
+    throw unauthorized('This account is temporarily locked after several failed attempts. Try again in 15 minutes or reset your password.');
   }
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) {
@@ -345,9 +346,9 @@ authRouter.post('/login', authLimiter, async (req, res) => {
       .update(users)
       .set({ failedLoginCount: failed, lockedUntil: failed >= 5 ? new Date(Date.now() + 15 * 60_000) : null })
       .where(eq(users.id, user.id));
-    throw unauthorized('Incorrect phone number, e-mail or password.', 'BAD_CREDENTIALS');
+    throw unauthorized(BAD_LOGIN);
   }
-  if (user.status !== 'ACTIVE') throw unauthorized('This account has been suspended. Contact the company for help.', 'SUSPENDED');
+  if (user.status !== 'ACTIVE') throw unauthorized('This account has been suspended. Contact the company for help.');
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
   const token = await createSession(user.id, req.ip, req.get('user-agent'));
   setSessionCookie(res, token);
@@ -364,7 +365,7 @@ authRouter.post('/logout', async (req, res) => {
 authRouter.get('/me', async (req, res) => {
   if (!req.auth) return res.json({ user: null });
   const a = req.auth;
-  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt, phoneVerifiedAt: users.phoneVerifiedAt, preferredLanguage: users.preferredLanguage }).from(users).where(eq(users.id, a.user.id));
+  const [u] = await getDb().select({ emailVerifiedAt: users.emailVerifiedAt, phoneVerifiedAt: users.phoneVerifiedAt, language: users.language }).from(users).where(eq(users.id, a.user.id));
   let customer = null;
   if (a.customerId) {
     const [c] = await getDb().select().from(customers).where(eq(customers.id, a.customerId));
@@ -374,15 +375,20 @@ authRouter.get('/me', async (req, res) => {
     user: {
       ...a.user,
       emailVerified: !!u?.emailVerifiedAt,
-      hasEmail: !/\.invalid$/i.test(a.user.email),
       phoneVerified: !!u?.phoneVerifiedAt,
-      language: u?.preferredLanguage ?? 'rw',
+      language: u?.language ?? 'en',
       permissions: [...a.permissions],
       customerId: a.customerId,
-      driverId: a.driverId,
       customer,
     },
   });
+});
+
+/** Saves the language the user chose, so messages reach them in it. */
+authRouter.put('/language', requireAuth, async (req, res) => {
+  const { language } = parse(z.object({ language: z.enum(['en', 'rw', 'fr', 'sw']) }), req.body);
+  await getDb().update(users).set({ language }).where(eq(users.id, authOf(req).user.id));
+  res.json({ ok: true });
 });
 
 authRouter.post('/verify-email/request', requireAuth, authLimiter, async (req, res) => {
@@ -406,35 +412,28 @@ authRouter.post('/verify-email/confirm', authLimiter, async (req, res) => {
   res.json({ ok: true });
 });
 
-/**
- * Password reset. With an e-mail address a reset link is e-mailed; with a phone
- * number a 6-digit code is sent by SMS. The response never reveals whether an
- * account exists. `channel` tells the client which screen to show next;
- * `smsAvailable: false` means the company must reset the password (no SMS provider).
- */
 authRouter.post('/forgot-password', authLimiter, async (req, res) => {
-  const body = parse(z.object({ identifier: z.string().trim().min(3).max(160).optional(), email: z.string().trim().min(3).max(160).optional() }), req.body);
-  const identifier = (body.identifier || body.email || '').trim();
-  if (!identifier) throw badRequest('Enter your phone number or e-mail address.');
-  const byEmail = looksLikeEmail(identifier);
-  if (!byEmail && !normalizePhone(identifier)) throw badRequest('Enter a valid phone number, e.g. 0788 123 456', undefined, 'VALIDATION');
-  const user = await findUserByIdentifier(identifier);
-  const active = user && user.status === 'ACTIVE';
-  if (byEmail) {
+  const { email, identifier } = parse(z.object({ email: z.string().trim().max(160).optional(), identifier: z.string().trim().max(160).optional() }).refine((v) => (v.identifier || v.email || '').length >= 3, 'Enter your phone number or email'), req.body);
+  const id = (identifier || email || '').trim();
+  const user = await findUserByIdentifier(id);
+  const active = !!user && user.status === 'ACTIVE';
+  // Every answer below is the same whether or not the account exists (prevents account enumeration).
+  if (id.includes('@')) {
     let devLink: string | undefined;
-    if (active && !/\.invalid$/i.test(user.email)) devLink = await issueToken(user.id, user.email, 'PASSWORD_RESET');
+    if (active && !isUndeliverable(user.email)) devLink = await issueToken(user.id, user.email, 'PASSWORD_RESET');
     return res.json({ ok: true, channel: 'EMAIL', devResetLink: devLink });
   }
-  if (!codeChannels().length && !config.DEV_EXPOSE_TOKENS) return res.json({ ok: true, channel: 'SMS', smsAvailable: false });
+  // Phone numbers get a 6-digit code by WhatsApp or SMS, when one of them is set up.
+  if (!codeChannels().length && !config.DEV_EXPOSE_TOKENS) return res.json({ ok: true, channel: 'PHONE', codesAvailable: false });
   let devCode: string | undefined;
-  if (active && user.phone) devCode = await issuePhoneCode(user.id, user.phone, user.preferredLanguage);
-  res.json({ ok: true, channel: 'SMS', smsAvailable: true, devResetCode: config.DEV_EXPOSE_TOKENS ? devCode : undefined });
+  if (active && user.phone) devCode = await issuePhoneCode(user.id, user.phone, user.language);
+  res.json({ ok: true, channel: 'PHONE', codesAvailable: true, devResetCode: config.DEV_EXPOSE_TOKENS ? devCode : undefined });
 });
 
 const phoneCodeHash = (phone: string, code: string) => sha256(`phone-reset:${phone}:${code}`);
 
 /** Sends a 6-digit reset code by WhatsApp or SMS (valid 15 minutes, single use). */
-async function issuePhoneCode(userId: number, phone: string, language = 'rw') {
+async function issuePhoneCode(userId: number, phone: string, language = 'en') {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   const db = getDb();
   await db
@@ -449,7 +448,7 @@ async function issuePhoneCode(userId: number, phone: string, language = 'rw') {
   await db.update(verificationTokens).set({ tokenHash: phoneCodeHash(`${phone}#${row.id}`, code) }).where(eq(verificationTokens.id, row.id));
   const text: Record<string, string> = {
     en: `Jibu Gas One: your password reset code is ${code}. It expires in 15 minutes. Never share this code.`,
-    rw: `Jibu Gas One: kode yo guhindura ijambobanga ni ${code}. Izarangira mu minota 15. Ntuzayibwire undi muntu.`,
+    rw: `Jibu Gas One: kode yo guhindura ijambo ry'ibanga ni ${code}. Izarangira mu minota 15. Ntuzayihe undi muntu.`,
     fr: `Jibu Gas One : votre code de réinitialisation est ${code}. Il expire dans 15 minutes. Ne le partagez avec personne.`,
     sw: `Jibu Gas One: msimbo wako wa kubadilisha nenosiri ni ${code}. Unaisha baada ya dakika 15. Usimpe mtu yeyote.`,
   };
@@ -474,15 +473,8 @@ authRouter.post('/reset-password/phone', authLimiter, async (req, res) => {
     await tx.update(verificationTokens).set({ usedAt: new Date() }).where(eq(verificationTokens.id, t.id));
     await tx.update(users).set({ passwordHash: hash, failedLoginCount: 0, lockedUntil: null, mustChangePassword: false, updatedAt: new Date() }).where(eq(users.id, u.id));
     await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, u.id), isNull(sessions.revokedAt)));
-    await audit(tx, null, { action: 'auth.password_reset', entityType: 'user', entityId: u.id, summary: 'Password reset with an SMS code' });
+    await audit(tx, null, { action: 'auth.password_reset', entityType: 'user', entityId: u.id, summary: 'Password reset with a phone code' });
   });
-  res.json({ ok: true });
-});
-
-/** Saves the signed-in user's language choice. */
-authRouter.put('/language', requireAuth, async (req, res) => {
-  const { language } = parse(z.object({ language: z.enum(LANGUAGES) }), req.body);
-  await getDb().update(users).set({ preferredLanguage: language }).where(eq(users.id, authOf(req).user.id));
   res.json({ ok: true });
 });
 

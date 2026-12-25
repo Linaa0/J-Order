@@ -15,43 +15,64 @@ export const ROLE_CODES = [
 ] as const;
 export type RoleCode = (typeof ROLE_CODES)[number];
 
+/**
+ * The company works with four staff roles: Administrator, Sales Officer,
+ * Finance Officer and Storekeeper. DISPATCHER and DRIVER remain only so older
+ * databases stay valid; they are not offered anywhere in the app.
+ */
 export const ROLE_LABELS: Record<RoleCode, string> = {
-  SUPER_ADMIN: 'Super Administrator',
-  ORDER_MANAGER: 'Order Management Staff',
-  DISPATCHER: 'Dispatcher',
-  DRIVER: 'Driver',
+  SUPER_ADMIN: 'Administrator',
+  ORDER_MANAGER: 'Sales Officer',
+  DISPATCHER: 'Dispatcher (not used)',
+  DRIVER: 'Driver (not used)',
   FINANCE_OFFICER: 'Finance Officer',
-  INVENTORY_MANAGER: 'Inventory Manager',
+  INVENTORY_MANAGER: 'Storekeeper',
   CUSTOMER: 'Customer',
 };
 
-/** Order lifecycle status. Payment status is a separate field (see PAYMENT_STATUSES). */
+/**
+ * Order stages, one per person in the company's flow:
+ *   NEW               customer placed it, waiting for a Sales Officer
+ *   AWAITING_PAYMENT  sales accepted it and chose the delivery way; Finance must confirm payment
+ *   READY_AT_STORE    paid; the Storekeeper hands it to a driver
+ *   ON_THE_WAY        handed to a driver; the customer confirms receipt or reports a problem
+ *   DELIVERED         the customer (or sales, on their behalf) confirmed receipt
+ *   PROBLEM_REPORTED  the customer reported a problem; Sales follows up
+ *   RESOLVED          sales closed the problem
+ *   CANCELLED
+ */
 export const ORDER_STATUSES = [
-  'PENDING',
-  'UNDER_REVIEW',
-  'APPROVED',
-  'REJECTED',
-  'PROCESSING',
-  'READY_FOR_DISPATCH',
-  'ASSIGNED',
-  'OUT_FOR_DELIVERY',
+  'NEW',
+  'AWAITING_PAYMENT',
+  'READY_AT_STORE',
+  'ON_THE_WAY',
   'DELIVERED',
-  'FAILED_DELIVERY',
+  'PROBLEM_REPORTED',
+  'RESOLVED',
   'CANCELLED',
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-  PENDING: 'Pending',
-  UNDER_REVIEW: 'Under Review',
-  APPROVED: 'Approved',
-  REJECTED: 'Rejected',
-  PROCESSING: 'Processing',
-  READY_FOR_DISPATCH: 'Ready for Dispatch',
-  ASSIGNED: 'Assigned',
-  OUT_FOR_DELIVERY: 'Out for Delivery',
+  NEW: 'Waiting for sales',
+  AWAITING_PAYMENT: 'Waiting for payment check',
+  READY_AT_STORE: 'Ready at store',
+  ON_THE_WAY: 'On the way',
   DELIVERED: 'Delivered',
-  FAILED_DELIVERY: 'Failed Delivery',
+  PROBLEM_REPORTED: 'Problem reported',
+  RESOLVED: 'Problem resolved',
+  CANCELLED: 'Cancelled',
+};
+
+/** The same stages in the customer's words. */
+export const CUSTOMER_STATUS_LABELS: Record<OrderStatus, string> = {
+  NEW: 'Order placed',
+  AWAITING_PAYMENT: 'Accepted, waiting for payment',
+  READY_AT_STORE: 'Paid, ready at our store',
+  ON_THE_WAY: 'On the way',
+  DELIVERED: 'Received',
+  PROBLEM_REPORTED: 'Problem reported',
+  RESOLVED: 'Problem resolved',
   CANCELLED: 'Cancelled',
 };
 
@@ -66,9 +87,9 @@ export const PAYMENT_STATUSES = [
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
-  UNPAID: 'Awaiting Payment',
-  PENDING_VERIFICATION: 'Pending Verification',
-  PARTIALLY_PAID: 'Partially Paid',
+  UNPAID: 'Not paid',
+  PENDING_VERIFICATION: 'Payment to confirm',
+  PARTIALLY_PAID: 'Partly paid',
   PAID: 'Paid',
   REFUNDED: 'Refunded',
 };
@@ -78,9 +99,9 @@ export const PAYMENT_RECORD_STATUSES = ['PENDING_VERIFICATION', 'VERIFIED', 'FAI
 export type PaymentRecordStatus = (typeof PAYMENT_RECORD_STATUSES)[number];
 
 export const PAYMENT_RECORD_STATUS_LABELS: Record<PaymentRecordStatus, string> = {
-  PENDING_VERIFICATION: 'Pending Verification',
-  VERIFIED: 'Verified',
-  FAILED: 'Failed',
+  PENDING_VERIFICATION: 'To confirm',
+  VERIFIED: 'Confirmed',
+  FAILED: 'Rejected',
   REFUNDED: 'Refunded',
 };
 
@@ -93,9 +114,6 @@ export const PAYMENT_METHOD_KIND_LABELS: Record<PaymentMethodKind, string> = {
   OTHER: 'Other',
 };
 
-export const DELIVERY_CLASSIFICATIONS = ['SINGLE', 'GROUPED'] as const;
-export type DeliveryClassification = (typeof DELIVERY_CLASSIFICATIONS)[number];
-
 export const CUSTOMER_TYPES = ['INDIVIDUAL', 'BUSINESS'] as const;
 export type CustomerType = (typeof CUSTOMER_TYPES)[number];
 
@@ -104,55 +122,6 @@ export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
 export const PRODUCT_STATUSES = ['ACTIVE', 'INACTIVE', 'DISCONTINUED'] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
-
-export const GROUP_STATUSES = ['CONFIRMED', 'PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
-export type GroupStatus = (typeof GROUP_STATUSES)[number];
-export const GROUP_STATUS_LABELS: Record<GroupStatus, string> = {
-  CONFIRMED: 'Confirmed',
-  PLANNED: 'Planned',
-  IN_PROGRESS: 'In Progress',
-  COMPLETED: 'Completed',
-  CANCELLED: 'Dissolved',
-};
-export const ACTIVE_GROUP_STATUSES: GroupStatus[] = ['CONFIRMED', 'PLANNED', 'IN_PROGRESS'];
-
-export const DELIVERY_STATUSES = [
-  'AWAITING_DRIVER',
-  'SCHEDULED',
-  'IN_PROGRESS',
-  'COMPLETED',
-  'PARTIALLY_COMPLETED',
-  'CANCELLED',
-] as const;
-export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
-export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
-  AWAITING_DRIVER: 'Awaiting Driver',
-  SCHEDULED: 'Scheduled',
-  IN_PROGRESS: 'In Progress',
-  COMPLETED: 'Completed',
-  PARTIALLY_COMPLETED: 'Partially Completed',
-  CANCELLED: 'Cancelled',
-};
-/** A truck or driver may hold at most one delivery in any of these statuses. */
-export const OPEN_DELIVERY_STATUSES: DeliveryStatus[] = ['AWAITING_DRIVER', 'SCHEDULED', 'IN_PROGRESS'];
-
-export const STOP_STATUSES = ['PENDING', 'ARRIVED', 'DELIVERED', 'FAILED', 'REMOVED'] as const;
-export type StopStatus = (typeof STOP_STATUSES)[number];
-export const STOP_STATUS_LABELS: Record<StopStatus, string> = {
-  PENDING: 'Pending',
-  ARRIVED: 'Arrived',
-  DELIVERED: 'Delivered',
-  FAILED: 'Failed',
-  REMOVED: 'Removed',
-};
-
-export const TRUCK_OPERATIONAL_STATUSES = ['ACTIVE', 'INACTIVE', 'RETIRED'] as const;
-export type TruckOperationalStatus = (typeof TRUCK_OPERATIONAL_STATUSES)[number];
-export const TRUCK_MAINTENANCE_STATUSES = ['OK', 'DUE', 'IN_MAINTENANCE'] as const;
-export type TruckMaintenanceStatus = (typeof TRUCK_MAINTENANCE_STATUSES)[number];
-
-export const DRIVER_STATUSES = ['AVAILABLE', 'OFF_DUTY', 'SUSPENDED'] as const;
-export type DriverStatus = (typeof DRIVER_STATUSES)[number];
 
 export const INVENTORY_MOVEMENT_TYPES = [
   'RECEIPT',
@@ -173,59 +142,37 @@ export const INVENTORY_MOVEMENT_LABELS: Record<InventoryMovementType, string> = 
 export const RESERVATION_STATUSES = ['ACTIVE', 'RELEASED', 'CONSUMED'] as const;
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
-export const FAILURE_REASONS = [
-  'CUSTOMER_UNAVAILABLE',
-  'WRONG_ADDRESS',
-  'ACCESS_BLOCKED',
-  'CUSTOMER_REFUSED',
-  'PAYMENT_NOT_AVAILABLE',
-  'VEHICLE_PROBLEM',
-  'SAFETY_CONCERN',
-  'OTHER',
-] as const;
-export type FailureReason = (typeof FAILURE_REASONS)[number];
-export const FAILURE_REASON_LABELS: Record<FailureReason, string> = {
-  CUSTOMER_UNAVAILABLE: 'Customer unavailable',
-  WRONG_ADDRESS: 'Wrong or unreachable address',
-  ACCESS_BLOCKED: 'Road / site access blocked',
-  CUSTOMER_REFUSED: 'Customer refused delivery',
-  PAYMENT_NOT_AVAILABLE: 'Payment not available on delivery',
-  VEHICLE_PROBLEM: 'Vehicle problem',
-  SAFETY_CONCERN: 'Safety concern',
-  OTHER: 'Other',
+/** What a customer can report after their gas was handed to a driver. */
+export const PROBLEM_CATEGORIES = ['NOT_RECEIVED', 'WRONG_ITEMS', 'DAMAGED_OR_LEAKING', 'LATE', 'OTHER'] as const;
+export type ProblemCategory = (typeof PROBLEM_CATEGORIES)[number];
+export const PROBLEM_CATEGORY_LABELS: Record<ProblemCategory, string> = {
+  NOT_RECEIVED: 'I did not receive it',
+  WRONG_ITEMS: 'Wrong cylinders or quantity',
+  DAMAGED_OR_LEAKING: 'Damaged or leaking cylinder',
+  LATE: 'Delivery is very late',
+  OTHER: 'Something else',
 };
-
-export const ISSUE_CATEGORIES = ['VEHICLE', 'ROAD', 'CUSTOMER', 'PRODUCT', 'SAFETY', 'OTHER'] as const;
-export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
 
 export const NOTIFICATION_EVENTS = [
   'ORDER_RECEIVED',
-  'ORDER_APPROVED',
-  'ORDER_REJECTED',
+  'ORDER_ACCEPTED',
   'ORDER_CANCELLED',
-  'PAYMENT_PENDING',
   'PAYMENT_CONFIRMED',
   'PAYMENT_FAILED',
-  'PREPARATION_STARTED',
-  'DELIVERY_SCHEDULED',
-  'DRIVER_ASSIGNED',
-  'DELIVERY_STARTED',
-  'DELIVERY_COMPLETED',
-  'DELIVERY_FAILED',
+  'ORDER_READY',
+  'ORDER_ON_THE_WAY',
+  'ORDER_DELIVERED',
+  'PROBLEM_RESOLVED',
+  'ORDER_REDELIVERY',
   // staff alerts
   'STAFF_NEW_ORDER',
-  'STAFF_PAYMENT_SUBMITTED',
-  'STAFF_READY_FOR_DISPATCH',
+  'STAFF_PAYMENT_TO_CHECK',
+  'STAFF_READY_FOR_HANDOVER',
+  'STAFF_ORDER_TO_PLAN',
+  'STAFF_PROBLEM_REPORTED',
   'STAFF_LOW_STOCK',
-  'STAFF_TRUCK_UNAVAILABLE',
-  'STAFF_DELIVERY_FAILED',
-  'STAFF_DELIVERY_ISSUE',
-  'DRIVER_TRIP_ASSIGNED',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 export const NOTIFICATION_CHANNELS = ['IN_APP', 'SMS', 'EMAIL', 'WHATSAPP'] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
-
-export const ROUTE_SOURCES = ['ROAD', 'STRAIGHT_LINE'] as const;
-export type RouteSource = (typeof ROUTE_SOURCES)[number];

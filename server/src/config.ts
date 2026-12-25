@@ -23,27 +23,24 @@ const schema = z.object({
   COOKIE_SECURE: bool,
   TRUST_PROXY: bool,
   UPLOAD_DIR: z.string().default(path.join(SERVER_ROOT, 'uploads')),
-  /** Where uploaded images are kept: on disk (single server) or in the database (serverless). */
+  /** Where uploaded images are kept: on disk (single server) or in the database (serverless hosting such as Vercel). */
   UPLOAD_STORAGE: z.enum(['disk', 'database']).default('disk'),
   MAX_UPLOAD_MB: z.coerce.number().default(5),
   LOG_LEVEL: z.string().default('info'),
-  /** Road routing provider: "none" (straight-line estimates) or "osrm". */
-  ROUTING_PROVIDER: z.enum(['none', 'osrm']).default('none'),
-  OSRM_URL: z.string().default('https://router.project-osrm.org'),
   /** Outbound messaging providers (not configured by default — messages are logged, never faked as sent). */
   SMS_PROVIDER: z.enum(['none', 'africastalking']).default('none'),
-  /** Africa's Talking SMS (used for phone sign-up codes and password resets). */
+  /** Africa's Talking SMS (sign-up codes, password-reset codes and notifications). */
   AT_API_KEY: z.string().optional(),
   AT_USERNAME: z.string().optional(),
   AT_SENDER_ID: z.string().optional(),
-  /** Protects the scheduled-job endpoint (Vercel Cron sends it as a Bearer token). */
+  /** Protects the daily housekeeping endpoint (Vercel Cron sends it as a Bearer token). */
   CRON_SECRET: z.string().optional(),
   EMAIL_PROVIDER: z.enum(['none', 'smtp']).default('none'),
   /** e.g. smtps://user:password@smtp.example.com:465 */
   SMTP_URL: z.string().optional(),
   /** Sender shown on e-mails, e.g. "Jibu Gas One <orders@example.rw>" */
   EMAIL_FROM: z.string().optional(),
-  /** "meta" = WhatsApp Business Platform (Cloud API), used for sign-up and reset codes. */
+  /** "meta" = WhatsApp Business Platform (Cloud API), used to send sign-up and reset codes. */
   WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
   WHATSAPP_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
@@ -52,7 +49,7 @@ const schema = z.object({
   WHATSAPP_OTP_TEMPLATE_LANG: z.string().default('en'),
   /** Authentication templates have a "copy code" button that also needs the code. */
   WHATSAPP_OTP_BUTTON: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
-  /** auto = require a phone code at sign-up whenever WhatsApp or SMS is set up; required; off. */
+  /** auto = ask for a phone code at sign-up whenever WhatsApp or SMS is set up; required; off. */
   PHONE_VERIFICATION: z.enum(['auto', 'required', 'off']).default('auto'),
   /** Development convenience: include verification/reset links in API responses. Never enable in production. */
   DEV_EXPOSE_TOKENS: bool,
@@ -64,8 +61,8 @@ const schema = z.object({
 });
 
 /**
- * On Vercel, fill in sensible production defaults from the platform's own
- * variables so the app works without extra configuration.
+ * On Vercel, fill in production defaults from the platform's own variables so
+ * the app works without extra configuration.
  */
 export const isVercel = !!process.env.VERCEL;
 const env: Record<string, string | undefined> = { ...process.env };

@@ -4,7 +4,8 @@ import { MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { LocationPicker, MapView } from '../../components/MapView';
 import { Badge, Button, Card, Checkbox, ConfirmDialog, EmptyState, ErrorState, Field, IconButton, Input, LoadingBlock, Modal, PageHeader, useToast } from '../../components/ui';
-import { t } from '../../i18n';
+import { DistrictSelect } from '../../components/flow';
+import { t } from '../../lib/i18n';
 
 interface Addr {
   id?: number;
@@ -23,7 +24,7 @@ function AddressForm({ initial, onClose }: { initial: Addr | null; onClose: () =
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({
-    label: initial?.label ?? t('auth.labelHome'),
+    label: initial?.label ?? t('Home'),
     addressLine: initial?.addressLine ?? '',
     district: initial?.district ?? '',
     sector: initial?.sector ?? '',
@@ -38,7 +39,7 @@ function AddressForm({ initial, onClose }: { initial: Addr | null; onClose: () =
       return initial?.id ? api.put(`/customer/addresses/${initial.id}`, body) : api.post('/customer/addresses', body);
     },
     onSuccess: () => {
-      toast.success(t('addresses.saved'));
+      toast.success(t('Address saved'));
       qc.invalidateQueries({ queryKey: ['addresses'] });
       onClose();
     },
@@ -48,42 +49,38 @@ function AddressForm({ initial, onClose }: { initial: Addr | null; onClose: () =
     <Modal
       open
       onClose={onClose}
-      title={initial?.id ? t('addresses.edit') : t('addresses.add')}
+      title={initial?.id ? t('Edit address') : t('Add address')}
       size="lg"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button loading={m.isPending} disabled={!pin || f.addressLine.trim().length < 3 || !f.label.trim()} onClick={() => m.mutate()}>
-            {t('addresses.save')}
-          </Button>
+          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
+          <Button loading={m.isPending} disabled={!pin || f.addressLine.trim().length < 3 || !f.label.trim()} onClick={() => m.mutate()}>{t('Save address')}</Button>
         </>
       }
     >
       <div className="space-y-3">
         <LocationPicker value={pin} onChange={setPin} className="h-64" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('addresses.label')} required>
-            <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('addresses.labelPlaceholder')} />
+          <Field label={t('Label')} required>
+            <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('Home, Restaurant, Office…')} />
           </Field>
-          <Field label={t('addresses.contactPhone')}>
+          <Field label={t('Contact phone at this address')}>
             <Input type="tel" value={f.contactPhone} onChange={(e) => setF({ ...f, contactPhone: e.target.value })} />
           </Field>
-          <Field label={t('address.street')} required className="sm:col-span-2">
+          <Field label={t('Address / street')} required className="sm:col-span-2">
             <Input value={f.addressLine} onChange={(e) => setF({ ...f, addressLine: e.target.value })} />
           </Field>
-          <Field label={t('address.district')}>
-            <Input value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
+          <Field label={t('District')} hint={t('Tells us if you are in Kigali or outside.')}>
+            <DistrictSelect value={f.district ?? ''} onChange={(v) => setF({ ...f, district: v })} />
           </Field>
-          <Field label={t('address.sector')}>
+          <Field label={t('Sector')}>
             <Input value={f.sector} onChange={(e) => setF({ ...f, sector: e.target.value })} />
           </Field>
-          <Field label={t('address.landmark')} className="sm:col-span-2">
+          <Field label={t('Landmark / directions')} className="sm:col-span-2">
             <Input value={f.landmark} onChange={(e) => setF({ ...f, landmark: e.target.value })} />
           </Field>
         </div>
-        <Checkbox label={t('addresses.useDefault')} checked={f.isDefault} onChange={(v) => setF({ ...f, isDefault: v })} />
+        <Checkbox label={t('Use as my default delivery address')} checked={f.isDefault} onChange={(v) => setF({ ...f, isDefault: v })} />
       </div>
     </Modal>
   );
@@ -98,7 +95,7 @@ export default function Addresses() {
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/customer/addresses/${id}`),
     onSuccess: () => {
-      toast.success(t('addresses.removed'));
+      toast.success(t('Address removed'));
       setRemoving(null);
       qc.invalidateQueries({ queryKey: ['addresses'] });
     },
@@ -107,14 +104,14 @@ export default function Addresses() {
   const list = q.data?.addresses ?? [];
   return (
     <div>
-      <PageHeader title={t('addresses.title')} subtitle={t('addresses.subtitle')} actions={<Button icon={Plus} onClick={() => setEditing('new')}>{t('addresses.add')}</Button>} />
+      <PageHeader title={t('Delivery addresses')} subtitle={t('Saved locations make checkout faster and help drivers find you.')} actions={<Button icon={Plus} onClick={() => setEditing('new')}>{t('Add address')}</Button>} />
       {q.isLoading ? (
         <LoadingBlock />
       ) : q.error ? (
         <ErrorState error={q.error} />
       ) : !list.length ? (
         <Card>
-          <EmptyState icon={MapPin} title={t('addresses.empty')} description={t('addresses.emptyBody')} action={<Button icon={Plus} onClick={() => setEditing('new')}>{t('addresses.add')}</Button>} />
+          <EmptyState icon={MapPin} title={t('No saved addresses')} description={t('Add your home or business location.')} action={<Button icon={Plus} onClick={() => setEditing('new')}>{t('Add address')}</Button>} />
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -124,7 +121,7 @@ export default function Addresses() {
               <div className="flex items-start gap-3 p-4">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 font-medium">
-                    {a.label} {a.isDefault && <Badge tone="blue">{t('common.default')}</Badge>}
+                    {a.label} {a.isDefault && <Badge tone="blue">{t('Default')}</Badge>}
                   </p>
                   <p className="mt-0.5 text-sm text-ink-600">{a.addressLine}</p>
                   <p className="text-xs text-ink-500">{[a.sector, a.district].filter(Boolean).join(', ')}</p>
@@ -133,7 +130,7 @@ export default function Addresses() {
                 {!a.isDefault && (
                   <IconButton
                     icon={Star}
-                    label={t('addresses.makeDefault')}
+                    label={t('Make default')}
                     onClick={() =>
                       api
                         .put(`/customer/addresses/${a.id}`, { ...a, latitude: Number(a.latitude), longitude: Number(a.longitude), isDefault: true })
@@ -142,8 +139,8 @@ export default function Addresses() {
                     }
                   />
                 )}
-                <IconButton icon={Pencil} label={t('common.edit')} onClick={() => setEditing(a)} />
-                <IconButton icon={Trash2} label={t('common.remove')} onClick={() => setRemoving(a)} className="hover:text-red-600" />
+                <IconButton icon={Pencil} label={t('Edit')} onClick={() => setEditing(a)} />
+                <IconButton icon={Trash2} label={t('Remove')} onClick={() => setRemoving(a)} className="hover:text-red-600" />
               </div>
             </Card>
           ))}
@@ -153,10 +150,10 @@ export default function Addresses() {
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={t('addresses.removeTitle')}
-        description={t('addresses.removeBody')}
+        title={t('Remove this address?')}
+        description={t('Past orders keep their delivery details.')}
         tone="danger"
-        confirmLabel={t('common.remove')}
+        confirmLabel={t('Remove')}
         loading={del.isPending}
         onConfirm={() => removing?.id && del.mutate(removing.id)}
       />

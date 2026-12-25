@@ -1,8 +1,7 @@
 /** Human-readable reference formats. Sequence values come from the database counter table. */
 export const REFERENCE_FORMATS = {
   order: { prefix: 'JGO', pad: 6 },
-  group: { prefix: 'GROUP', pad: 4 },
-  delivery: { prefix: 'DLV', pad: 5 },
+  handover: { prefix: 'TRIP', pad: 5 },
   payment: { prefix: 'PAY', pad: 6 },
 } as const;
 

@@ -6,7 +6,7 @@ import { badRequest, notFound, unprocessable } from '../lib/errors';
 import type { AuthContext } from '../http/auth';
 import { audit } from './audit';
 import { notifyStaff } from './notifications';
-import { lockOrder, notifyOrderCustomer, recordOrderHistory } from './orders';
+import { lockOrder, notifyOrderCustomer, recordOrderHistory, syncOrderWithPayment } from './orders';
 import { nextReference } from './references';
 
 /**
@@ -21,6 +21,8 @@ export async function refreshOrderPayment(tx: Executor, orderId: number, actorId
     await tx.update(orders).set({ paymentStatus: s.status, amountPaid: s.amountPaid, updatedAt: new Date() }).where(eq(orders.id, orderId));
     if (s.status !== order.paymentStatus) {
       await recordOrderHistory(tx, orderId, 'PAYMENT', order.paymentStatus, s.status, actorId, reason ?? null);
+      // Paid in full → the order moves on to the store (or back to Finance if a payment was reversed).
+      await syncOrderWithPayment(tx, orderId, actorId);
     }
   }
   return { order, summary: s };
@@ -49,7 +51,7 @@ async function createPayment(
     if (dup) return dup;
   }
   const order = await lockOrder(tx, input.orderId);
-  if (['CANCELLED', 'REJECTED'].includes(order.status)) throw unprocessable('Payments cannot be recorded for a cancelled or rejected order.');
+  if (order.status === 'CANCELLED') throw unprocessable('Payments cannot be recorded for a cancelled order.');
   const methodId = input.methodId ?? order.paymentMethodId;
   const [method] = await tx.select().from(paymentMethods).where(eq(paymentMethods.id, methodId));
   if (!method || !method.active) throw badRequest('Invalid payment method.');
@@ -107,9 +109,9 @@ async function createPayment(
     await notifyStaff(
       tx,
       'payments.verify',
-      'STAFF_PAYMENT_SUBMITTED',
-      { customerName: cust?.name, amount: formatMoney(payment.amount), orderNumber: order.orderNumber, providerReference: providerRef ?? 'n/a' },
-      '/admin/payments?status=PENDING_VERIFICATION',
+      'STAFF_PAYMENT_TO_CHECK',
+      { customerName: cust?.name, total: `${formatMoney(payment.amount)} (ref ${providerRef ?? 'n/a'})`, orderNumber: order.orderNumber },
+      `/admin/orders/${order.id}`,
     );
   }
   return payment;
@@ -125,11 +127,6 @@ export async function submitCustomerPayment(tx: Executor, actor: AuthContext, in
 /** Finance / order staff record a payment they received; verified immediately if they hold payments.verify. */
 export async function recordStaffPayment(tx: Executor, actor: AuthContext, input: PaymentInput) {
   return createPayment(tx, actor, input, 'STAFF', actor.permissions.has('payments.verify'));
-}
-
-/** Driver records cash collected on delivery — always pending finance verification. */
-export async function recordDriverCollection(tx: Executor, actor: AuthContext, input: PaymentInput) {
-  return createPayment(tx, actor, input, 'DRIVER', false);
 }
 
 export async function verifyPayment(tx: Executor, actor: AuthContext, paymentId: number, notes?: string | null) {
@@ -174,8 +171,8 @@ export async function refundPayment(tx: Executor, actor: AuthContext, paymentId:
   if (!p) throw notFound('Payment');
   if (p.status !== 'VERIFIED') throw unprocessable('Only verified payments can be refunded.', 'NOT_REFUNDABLE');
   const [o] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, p.orderId));
-  if (o && !['CANCELLED', 'REJECTED', 'FAILED_DELIVERY'].includes(o.status)) {
-    throw unprocessable('Refunds are only recorded for cancelled, rejected or failed orders.', 'NOT_REFUNDABLE');
+  if (o && !['CANCELLED', 'PROBLEM_REPORTED', 'RESOLVED'].includes(o.status)) {
+    throw unprocessable('Refunds are only recorded for cancelled orders or orders with a reported problem.', 'NOT_REFUNDABLE');
   }
   await tx.update(payments).set({ status: 'REFUNDED', notes: reason }).where(eq(payments.id, p.id));
   await tx.insert(paymentTransactions).values({ paymentId: p.id, eventType: 'REFUNDED', amount: p.amount, actorId: actor.user.id, notes: reason });

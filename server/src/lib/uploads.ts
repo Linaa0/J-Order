@@ -26,7 +26,7 @@ export function sniffImage(buf: Buffer) {
  * (/uploads/<subdir>/<name>). Kept on disk on a normal server, or in the
  * database on serverless hosting where the disk is temporary.
  */
-export async function saveImage(buf: Buffer, subdir: 'products' | 'pod' | 'branding'): Promise<string> {
+export async function saveImage(buf: Buffer, subdir: 'products' | 'branding'): Promise<string> {
   const maxBytes = config.MAX_UPLOAD_MB * 1024 * 1024;
   if (buf.length > maxBytes) throw badRequest(`Image is larger than ${config.MAX_UPLOAD_MB} MB.`);
   const sig = sniffImage(buf);
@@ -41,12 +41,6 @@ export async function saveImage(buf: Buffer, subdir: 'products' | 'pod' | 'brand
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), buf);
   return publicPath;
-}
-
-export async function saveDataUrlImage(dataUrl: string, subdir: 'pod' | 'products' | 'branding'): Promise<string> {
-  const m = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (!m) throw badRequest('Invalid image data.');
-  return saveImage(Buffer.from(m[2], 'base64'), subdir);
 }
 
 /** Reads an image kept in the database (UPLOAD_STORAGE=database). */

@@ -1,21 +1,21 @@
-// Fails the build if any language is missing a text that English has (or has extras),
-// or if a translation drops a {placeholder} used by the English text.
-import { readFileSync } from 'node:fs';
+// Fails when Kinyarwanda, French and Kiswahili do not have exactly the same
+// texts, or when a translation loses or invents a {placeholder}.
+import fs from 'node:fs';
 
-const dir = new URL('../web/src/i18n/locales/', import.meta.url);
-const load = (l) => JSON.parse(readFileSync(new URL(`${l}.json`, dir), 'utf8'));
-const flat = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${p}${k}.`) : [[`${p}${k}`, v]]));
-const en = new Map(flat(load('en')));
-let problems = 0;
-for (const lang of ['rw', 'fr', 'sw']) {
-  const other = new Map(flat(load(lang)));
-  for (const [k, v] of en) {
-    if (!other.has(k)) { console.error(`[i18n] ${lang}: missing "${k}"`); problems++; continue; }
-    const need = (String(v).match(/\{\w+\}/g) ?? []).sort().join();
-    const have = (String(other.get(k)).match(/\{\w+\}/g) ?? []).sort().join();
-    if (need !== have) { console.error(`[i18n] ${lang}: "${k}" placeholders ${have || 'none'} ≠ ${need}`); problems++; }
+const langs = ['rw', 'fr', 'sw'];
+const dicts = Object.fromEntries(langs.map((l) => [l, JSON.parse(fs.readFileSync(new URL(`../web/src/i18n/${l}.json`, import.meta.url), 'utf8'))]));
+const placeholders = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(' ');
+const problems = [];
+const all = new Set(langs.flatMap((l) => Object.keys(dicts[l])));
+for (const key of all) {
+  for (const l of langs) {
+    const v = dicts[l][key];
+    if (typeof v !== 'string' || !v.trim()) problems.push(`${l}: missing "${key}"`);
+    else if (placeholders(v) !== placeholders(key)) problems.push(`${l}: placeholders differ in "${key}"`);
   }
-  for (const k of other.keys()) if (!en.has(k)) { console.error(`[i18n] ${lang}: extra "${k}"`); problems++; }
 }
-if (problems) { console.error(`[i18n] ${problems} problem(s)`); process.exit(1); }
-console.log(`[i18n] ${en.size} texts complete in rw, en, fr, sw.`);
+if (problems.length) {
+  console.error(`Translation check failed (${problems.length}):\n${problems.slice(0, 50).join('\n')}`);
+  process.exit(1);
+}
+console.log(`Translations OK: ${all.size} texts in ${langs.join(', ')}.`);

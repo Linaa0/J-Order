@@ -1,29 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areaFor,
   assertTransition,
   calculateOrderTotals,
   canTransition,
-  evaluateTruck,
+  checkLoad,
+  DEFAULT_DELIVERY_WAYS,
+  findWay,
   formatReference,
   fromCents,
-  haversineKm,
   multiplyMoney,
-  optimizeRoute,
-  recommendTruck,
-  smallestCapacityClass,
-  suggestAdditionsToGroups,
-  suggestGroups,
+  suggestDeliveryWay,
   summarizePayments,
   sumMoney,
   sumWeightsKg,
   toCents,
   TransitionError,
-  validateGroupComposition,
   assertNoOverpayment,
   DEFAULT_SETTINGS,
-  type GroupingOptions,
-  type GroupingOrder,
-  type TruckCandidate,
+  waysForArea,
 } from '../index';
 
 const noFees = DEFAULT_SETTINGS.deliveryFees;
@@ -83,35 +78,55 @@ describe('order totals', () => {
   });
 });
 
-describe('order status transitions', () => {
-  const ctx = { paymentStatus: 'PAID' as const, payOnDelivery: false, requirePaymentBeforeDispatch: true };
-  it('allows the normal lifecycle', () => {
-    expect(canTransition('PENDING', 'APPROVED')).toBe(true);
-    expect(canTransition('APPROVED', 'PROCESSING')).toBe(true);
-    expect(canTransition('READY_FOR_DISPATCH', 'ASSIGNED')).toBe(true);
-    expect(canTransition('OUT_FOR_DELIVERY', 'DELIVERED')).toBe(true);
+describe('order flow', () => {
+  it('follows customer → sales → finance → store → customer', () => {
+    expect(canTransition('NEW', 'AWAITING_PAYMENT')).toBe(true);
+    expect(canTransition('AWAITING_PAYMENT', 'READY_AT_STORE')).toBe(true);
+    expect(canTransition('READY_AT_STORE', 'ON_THE_WAY')).toBe(true);
+    expect(canTransition('ON_THE_WAY', 'DELIVERED')).toBe(true);
+    expect(canTransition('ON_THE_WAY', 'PROBLEM_REPORTED')).toBe(true);
+    expect(canTransition('PROBLEM_REPORTED', 'RESOLVED')).toBe(true);
+    expect(canTransition('PROBLEM_REPORTED', 'READY_AT_STORE')).toBe(true);
   });
-  it('never lets rejected / cancelled / delivered orders move on', () => {
-    for (const from of ['REJECTED', 'CANCELLED', 'DELIVERED'] as const) {
-      for (const to of ['APPROVED', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'READY_FOR_DISPATCH'] as const) {
-        expect(canTransition(from, to)).toBe(false);
-      }
-    }
-    expect(() => assertTransition('REJECTED', 'APPROVED', ctx)).toThrow(TransitionError);
+  it('lets an order that was already paid skip the finance step', () => {
+    expect(canTransition('NEW', 'READY_AT_STORE')).toBe(true);
   });
-  it('forbids skipping steps', () => {
-    expect(canTransition('PENDING', 'OUT_FOR_DELIVERY')).toBe(false);
-    expect(canTransition('APPROVED', 'ASSIGNED')).toBe(false);
-    expect(canTransition('ASSIGNED', 'DELIVERED')).toBe(false);
+  it('never skips the store or moves closed orders', () => {
+    expect(canTransition('AWAITING_PAYMENT', 'ON_THE_WAY')).toBe(false);
+    expect(canTransition('NEW', 'DELIVERED')).toBe(false);
+    for (const s of ['RESOLVED', 'CANCELLED'] as const) expect(canTransition(s, 'NEW')).toBe(false);
+    expect(canTransition('ON_THE_WAY', 'CANCELLED')).toBe(false);
+    expect(() => assertTransition('DELIVERED', 'DELIVERED')).toThrow(TransitionError);
   });
-  it('requires a reason to reject or cancel', () => {
-    expect(() => assertTransition('PENDING', 'REJECTED', ctx)).toThrow(/reason/);
-    expect(() => assertTransition('PENDING', 'REJECTED', { ...ctx, reason: 'Duplicate order' })).not.toThrow();
+});
+
+describe('delivery ways', () => {
+  const ways = DEFAULT_DELIVERY_WAYS;
+  const cycle = findWay(ways, 'CYCLE')!;
+  it('knows Kigali from the district, then from the map pin', () => {
+    expect(areaFor('Gasabo')).toBe('KIGALI');
+    expect(areaFor('Kicukiro district')).toBe('KIGALI');
+    expect(areaFor('Musanze')).toBe('OUTSIDE');
+    expect(areaFor(null, -1.95, 30.06)).toBe('KIGALI');
+    expect(areaFor(null, -1.5, 29.63)).toBe('OUTSIDE');
   });
-  it('blocks dispatch until paid unless paying on delivery', () => {
-    expect(() => assertTransition('PROCESSING', 'READY_FOR_DISPATCH', { ...ctx, paymentStatus: 'PARTIALLY_PAID' })).toThrow(/paid/);
-    expect(() => assertTransition('PROCESSING', 'READY_FOR_DISPATCH', { ...ctx, paymentStatus: 'UNPAID', payOnDelivery: true })).not.toThrow();
-    expect(() => assertTransition('PROCESSING', 'READY_FOR_DISPATCH', { ...ctx, paymentStatus: 'UNPAID', requirePaymentBeforeDispatch: false })).not.toThrow();
+  it('offers the cycle in Kigali and trucks outside', () => {
+    expect(waysForArea(ways, 'KIGALI').map((w) => w.code)).toEqual(['CYCLE']);
+    expect(waysForArea(ways, 'OUTSIDE').map((w) => w.code)).toEqual(['TRUCK_SMALL', 'TRUCK_LARGE']);
+  });
+  it('suggests the smallest truck whose trip carries the order', () => {
+    expect(suggestDeliveryWay(ways, 'KIGALI', 700)!.code).toBe('CYCLE');
+    expect(suggestDeliveryWay(ways, 'OUTSIDE', 800)!.code).toBe('TRUCK_SMALL');
+    expect(suggestDeliveryWay(ways, 'OUTSIDE', 3500)!.code).toBe('TRUCK_SMALL');
+    expect(suggestDeliveryWay(ways, 'OUTSIDE', 3600)!.code).toBe('TRUCK_LARGE');
+  });
+  it('checks a cycle load: under 100 kg waits, over 500 kg needs extra trips', () => {
+    expect(checkLoad(cycle, 0).state).toBe('EMPTY');
+    expect(checkLoad(cycle, 80).state).toBe('BELOW_MIN');
+    expect(checkLoad(cycle, 100)).toMatchObject({ state: 'OK', trips: 1 });
+    expect(checkLoad(cycle, 500)).toMatchObject({ state: 'OK', trips: 1 });
+    expect(checkLoad(cycle, 501)).toMatchObject({ state: 'OVER_MAX', trips: 2 });
+    expect(checkLoad(cycle, 1200)).toMatchObject({ state: 'OVER_MAX', trips: 3 });
   });
 });
 
@@ -134,184 +149,7 @@ describe('payments', () => {
 describe('order number format', () => {
   it('formats human-readable references', () => {
     expect(formatReference('order', 2026, 1)).toBe('JGO-2026-000001');
-    expect(formatReference('group', 2026, 12)).toBe('GROUP-2026-0012');
+    expect(formatReference('handover', 2026, 12)).toBe('TRIP-2026-00012');
     expect(() => formatReference('order', 2026, 0)).toThrow();
-  });
-});
-
-/* ------------------------------------------------------------ fleet logic */
-
-const truck = (id: number, capacityKg: number, extra: Partial<TruckCandidate> = {}): TruckCandidate => ({
-  id,
-  code: `T${id}`,
-  registrationNumber: `R${id}`,
-  capacityKg,
-  operationalStatus: 'ACTIVE',
-  maintenanceStatus: 'OK',
-  hasOpenDelivery: false,
-  ...extra,
-});
-
-describe('truck capacity & allocation', () => {
-  const fleet = [truck(3, 4500), truck(1, 2000), truck(2, 3500)];
-  it('recommends the smallest available truck that fits (1,500 kg → 2 t)', () => {
-    const load = sumWeightsKg(['300', '250', '400', '350', '200']);
-    expect(recommendTruck(fleet, load, 100)!.truck.capacityKg).toBe(2000);
-  });
-  it('treats capacity as a hard upper limit', () => {
-    expect(recommendTruck(fleet, '2000', 100)!.truck.capacityKg).toBe(2000);
-    expect(recommendTruck(fleet, '2000.001', 100)!.truck.capacityKg).toBe(3500);
-    expect(recommendTruck(fleet, '4500.5', 100)).toBeNull();
-    expect(evaluateTruck(truck(1, 2000), '2100', 100)).toMatchObject({ fits: false });
-  });
-  it('applies the configured loading limit', () => {
-    expect(recommendTruck(fleet, '1950', 95)!.truck.capacityKg).toBe(3500);
-  });
-  it('skips trucks that are booked, in maintenance or inactive', () => {
-    const f2 = [truck(1, 2000, { hasOpenDelivery: true }), truck(4, 2000, { maintenanceStatus: 'IN_MAINTENANCE' }), truck(5, 2000, { operationalStatus: 'INACTIVE' }), truck(2, 3500)];
-    const r = recommendTruck(f2, '1000', 100)!;
-    expect(r.truck.id).toBe(2);
-    expect(evaluateTruck(f2[0], '10', 100).reasons.join(' ')).toMatch(/already booked/);
-  });
-  it('maps loads to capacity classes', () => {
-    expect(smallestCapacityClass(DEFAULT_SETTINGS.truckCapacities, '3600', 100)!.capacityKg).toBe(4500);
-  });
-});
-
-/* -------------------------------------------------------- grouping engine */
-
-const opts: GroupingOptions = { proximityKm: 3, maxStopsPerGroup: 8, requireSameDate: true, requireTimeWindowOverlap: true, maxLoadKg: 4500 };
-const order = (id: number, lat: number, lng: number, extra: Partial<GroupingOrder> = {}): GroupingOrder => ({
-  id,
-  customerId: id,
-  lat,
-  lng,
-  weightKg: '100',
-  preferredDate: '2026-12-01',
-  windowStart: '08:00',
-  windowEnd: '12:00',
-  ...extra,
-});
-
-describe('geographical grouping engine', () => {
-  // Kimihurura cluster (~1 km apart) and a far-away Nyamirambo order (~6 km)
-  const cluster = [order(1, -1.953, 30.093), order(2, -1.9445, 30.0905), order(3, -1.9565, 30.0985)];
-  const far = order(4, -1.98, 30.044);
-
-  it('computes haversine distance correctly', () => {
-    // Kigali to Huye is roughly 82 km straight-line
-    expect(haversineKm({ lat: -1.9441, lng: 30.0619 }, { lat: -2.5967, lng: 29.7394 })).toBeGreaterThan(75);
-    expect(haversineKm({ lat: -1.9441, lng: 30.0619 }, { lat: -2.5967, lng: 29.7394 })).toBeLessThan(90);
-  });
-  it('groups nearby compatible orders and leaves distant ones single', () => {
-    const r = suggestGroups([...cluster, far], opts);
-    expect(r.groups).toHaveLength(1);
-    expect(r.groups[0].orderIds).toEqual([1, 2, 3]);
-    expect(r.groups[0].totalWeightKg).toBe('300.000');
-    expect(r.singles.map((s) => s.orderId)).toEqual([4]);
-    expect(r.singles[0].reason).toBe('NO_NEARBY_ORDERS');
-  });
-  it('respects the configurable proximity threshold', () => {
-    expect(suggestGroups(cluster, { ...opts, proximityKm: 0.5 }).groups).toHaveLength(0);
-    expect(suggestGroups([...cluster, far], { ...opts, proximityKm: 10 }).groups[0].orderIds).toHaveLength(4);
-  });
-  it('does not group orders whose delivery dates conflict', () => {
-    const r = suggestGroups([order(1, -1.953, 30.093), order(2, -1.9445, 30.0905, { preferredDate: '2026-12-02' })], opts);
-    expect(r.groups).toHaveLength(0);
-    expect(r.singles.every((s) => s.reason === 'SCHEDULE_CONFLICT')).toBe(true);
-  });
-  it('does not group orders whose time windows do not overlap', () => {
-    const r = suggestGroups([order(1, -1.953, 30.093), order(2, -1.9445, 30.0905, { windowStart: '14:00', windowEnd: '17:00' })], opts);
-    expect(r.groups).toHaveLength(0);
-  });
-  it('treats unspecified dates/windows as flexible', () => {
-    const r = suggestGroups([order(1, -1.953, 30.093), order(2, -1.9445, 30.0905, { preferredDate: null, windowStart: null, windowEnd: null })], opts);
-    expect(r.groups).toHaveLength(1);
-  });
-  it('never exceeds the largest truck capacity', () => {
-    const heavy = [order(1, -1.953, 30.093, { weightKg: '1500' }), order(2, -1.9445, 30.0905, { weightKg: '1500' }), order(3, -1.9565, 30.0985, { weightKg: '1500' })];
-    const r = suggestGroups(heavy, { ...opts, maxLoadKg: 3500 });
-    for (const g of r.groups) expect(Number(g.totalWeightKg)).toBeLessThanOrEqual(3500);
-    expect(r.groups[0].orderIds).toHaveLength(2);
-  });
-  it('flags orders heavier than any truck and orders without coordinates', () => {
-    const r = suggestGroups([order(1, -1.953, 30.093, { weightKg: '5000' }), order(2, null as never, null as never)], opts);
-    expect(r.singles.find((s) => s.orderId === 1)!.reason).toBe('EXCEEDS_TRUCK_CAPACITY');
-    expect(r.singles.find((s) => s.orderId === 2)!.reason).toBe('NO_COORDINATES');
-  });
-  it('requires at least two different customers', () => {
-    const r = suggestGroups([order(1, -1.953, 30.093, { customerId: 9 }), order(2, -1.9445, 30.0905, { customerId: 9 })], opts);
-    expect(r.groups).toHaveLength(0);
-  });
-  it('respects the maximum number of stops', () => {
-    const many = Array.from({ length: 6 }, (_, i) => order(i + 1, -1.953 + i * 0.001, 30.093));
-    const r = suggestGroups(many, { ...opts, maxStopsPerGroup: 4 });
-    expect(Math.max(...r.groups.map((g) => g.orderIds.length))).toBe(4);
-  });
-  it('never places an order in two suggestions', () => {
-    const many = Array.from({ length: 12 }, (_, i) => order(i + 1, -1.95 + (i % 4) * 0.004, 30.09 + Math.floor(i / 4) * 0.004));
-    const r = suggestGroups(many, { ...opts, maxStopsPerGroup: 3 });
-    const ids = r.groups.flatMap((g) => g.orderIds);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-  it('suggests adding a single to an existing group without applying it', () => {
-    const existing = [{ id: 10, reference: 'GROUP-2026-0001', orders: cluster.slice(0, 2) }];
-    const adds = suggestAdditionsToGroups([cluster[2], far], existing, opts);
-    expect(adds).toEqual([expect.objectContaining({ orderId: 3, groupId: 10 })]);
-    expect(existing[0].orders).toHaveLength(2); // untouched
-  });
-});
-
-describe('group composition validation (split / merge / manual)', () => {
-  it('requires at least two orders and blocks over-capacity groups', () => {
-    expect(validateGroupComposition([order(1, -1.953, 30.093)], opts).errors.map((e) => e.code)).toContain('TOO_FEW_ORDERS');
-    const heavy = [order(1, -1.953, 30.093, { weightKg: '3000' }), order(2, -1.9445, 30.0905, { weightKg: '2000' })];
-    expect(validateGroupComposition(heavy, opts).errors.map((e) => e.code)).toContain('OVER_CAPACITY');
-  });
-  it('blocks conflicting dates when required, but only warns about spread', () => {
-    const a = order(1, -1.953, 30.093);
-    const b = order(2, -1.98, 30.044, { preferredDate: '2026-12-05' });
-    const check = validateGroupComposition([a, b], opts);
-    expect(check.errors.map((e) => e.code)).toContain('DATE_CONFLICT');
-    const c = order(3, -1.98, 30.044);
-    const check2 = validateGroupComposition([a, c], opts);
-    expect(check2.errors).toHaveLength(0);
-    expect(check2.warnings.map((w) => w.code)).toContain('SPREAD');
-  });
-  it('detects duplicate orders', () => {
-    const a = order(1, -1.953, 30.093);
-    expect(validateGroupComposition([a, a], opts).errors.map((e) => e.code)).toContain('DUPLICATE_ORDER');
-  });
-});
-
-describe('route planning', () => {
-  const depot = { lat: -1.9685, lng: 30.076 };
-  it('visits stops in an efficient order from the depot', () => {
-    // A is close to depot, C is far — B between them.
-    const stops = [
-      { id: 3, lat: -1.93, lng: 30.12 },
-      { id: 1, lat: -1.965, lng: 30.08 },
-      { id: 2, lat: -1.95, lng: 30.1 },
-    ];
-    const plan = optimizeRoute(depot, stops, { averageSpeedKmh: 30, serviceMinutesPerStop: 10, departureTime: '08:00' });
-    expect(plan.stops.map((s) => s.id)).toEqual([1, 2, 3]);
-    expect(plan.method).toBe('EXACT');
-    expect(plan.stops[0].arrivalTime >= '08:00').toBe(true);
-    expect(plan.totalDistanceKm).toBeGreaterThan(0);
-  });
-  it('prioritises customer time windows over raw distance', () => {
-    const stops = [
-      { id: 1, lat: -1.965, lng: 30.08, windowStart: '13:00', windowEnd: '15:00' },
-      { id: 2, lat: -1.93, lng: 30.12, windowStart: '08:00', windowEnd: '09:00' },
-    ];
-    const plan = optimizeRoute(depot, stops, { averageSpeedKmh: 30, serviceMinutesPerStop: 10, departureTime: '08:00' });
-    expect(plan.stops[0].id).toBe(2);
-    expect(plan.windowViolations).toBe(0);
-  });
-  it('uses a heuristic for large trips and still returns every stop once', () => {
-    const stops = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, lat: -1.95 + Math.sin(i) * 0.02, lng: 30.08 + Math.cos(i) * 0.02 }));
-    const plan = optimizeRoute(depot, stops, { averageSpeedKmh: 30, serviceMinutesPerStop: 5, departureTime: '08:00' });
-    expect(plan.method).toBe('HEURISTIC');
-    expect(new Set(plan.stops.map((s) => s.id)).size).toBe(12);
   });
 });

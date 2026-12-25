@@ -5,7 +5,7 @@ import { Bell, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { cx, Spinner } from './ui';
-import { t } from '../i18n';
+import { t } from '../lib/i18n';
 
 export interface NotificationRow {
   id: number;
@@ -50,7 +50,7 @@ export function NotificationBell({ allHref, dark }: { allHref: string; dark?: bo
   return (
     <div className="relative" ref={ref}>
       <button
-        aria-label={unread ? t('notifications.ariaUnread', { n: unread }) : t('notifications.title')}
+        aria-label={unread ? t('Notifications, {n} unread', { n: unread }) : t('Notifications')}
         onClick={() => setOpen((o) => !o)}
         className={cx('focus-ring relative grid size-9 place-items-center rounded-lg', dark ? 'text-white/80 hover:bg-white/10' : 'text-ink-600 hover:bg-ink-100')}
       >
@@ -62,10 +62,9 @@ export function NotificationBell({ allHref, dark }: { allHref: string; dark?: bo
       {open && (
         <div className="absolute right-0 z-[1200] mt-2 w-[min(92vw,380px)] overflow-hidden rounded-xl border border-ink-200 bg-white shadow-pop">
           <div className="flex items-center justify-between border-b border-ink-100 px-4 py-2.5">
-            <p className="text-sm font-semibold">{t('notifications.title')}</p>
+            <p className="text-sm font-semibold">{t('Notifications')}</p>
             <button className="focus-ring inline-flex items-center gap-1 rounded text-xs font-medium text-brand hover:underline" onClick={() => readAll.mutate()}>
-              <CheckCheck className="size-3.5" /> {t('notifications.markAllRead')}
-            </button>
+              <CheckCheck className="size-3.5" />{' '}{t('Mark all read')}</button>
           </div>
           <div className="scroll-thin max-h-[60vh] overflow-y-auto">
             {list.isLoading ? (
@@ -73,7 +72,7 @@ export function NotificationBell({ allHref, dark }: { allHref: string; dark?: bo
                 <Spinner />
               </div>
             ) : !list.data?.rows.length ? (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('notifications.allCaughtUp')}</p>
+              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('You\'re all caught up.')}</p>
             ) : (
               list.data.rows.map((n) => (
                 <button key={n.id} onClick={() => openItem(n)} className={cx('flex w-full gap-3 border-b border-ink-100 px-4 py-3 text-left last:border-0 hover:bg-ink-50', !n.readAt && 'bg-brand/[0.03]')}>
@@ -87,9 +86,7 @@ export function NotificationBell({ allHref, dark }: { allHref: string; dark?: bo
               ))
             )}
           </div>
-          <Link to={allHref} onClick={() => setOpen(false)} className="block border-t border-ink-100 px-4 py-2.5 text-center text-sm font-medium text-brand hover:bg-ink-50">
-            {t('notifications.viewAll')}
-          </Link>
+          <Link to={allHref} onClick={() => setOpen(false)} className="block border-t border-ink-100 px-4 py-2.5 text-center text-sm font-medium text-brand hover:bg-ink-50">{t('View all notifications')}</Link>
         </div>
       )}
     </div>

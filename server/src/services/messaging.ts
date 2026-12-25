@@ -2,7 +2,7 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { and, asc, eq, lt, or, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db/client';
-import { driverLocations, outboundMessages, sessions, verificationTokens } from '../db/schema';
+import { outboundMessages, phoneVerifications, sessions, verificationTokens } from '../db/schema';
 import { logger } from '../lib/logger';
 import { getSettings } from './settings';
 
@@ -78,8 +78,9 @@ export function codeChannels(): CodeChannel[] {
 /**
  * Delivers a one-time code to a phone: WhatsApp first, SMS if WhatsApp is not
  * set up or fails (or when the person asks for SMS). Records the attempt in the
- * message log. Returns the channel that worked; throws if none did. In local
- * development without providers (DEV_EXPOSE_TOKENS) the code is only logged.
+ * message log (with the code hidden). Returns the channel that worked; throws
+ * if none did. In local development without providers (DEV_EXPOSE_TOKENS) the
+ * code is only logged.
  */
 export async function deliverCode(phone: string, code: string, smsText: string, prefer?: 'WHATSAPP' | 'SMS'): Promise<CodeChannel> {
   let order = codeChannels();
@@ -154,7 +155,8 @@ export async function processOutbound(limit = 20) {
           if (!smsConfigured()) status = 'NOT_CONFIGURED';
           else await sendSms(m.recipient, m.body);
         } else {
-          status = 'NOT_CONFIGURED'; // WhatsApp is click-to-chat (wa.me links), not sent by the server
+          // WhatsApp updates are sent by people with click-to-chat links (wa.me); the server only sends codes.
+          status = 'NOT_CONFIGURED';
         }
       } catch (e) {
         status = 'FAILED';
@@ -180,7 +182,7 @@ export async function cleanup() {
   const day = 86_400_000;
   await db.delete(sessions).where(or(lt(sessions.expiresAt, new Date(Date.now() - day)), and(sql`${sessions.revokedAt} is not null`, lt(sessions.revokedAt, new Date(Date.now() - day)))));
   await db.delete(verificationTokens).where(lt(verificationTokens.expiresAt, new Date(Date.now() - 7 * day)));
-  await db.delete(driverLocations).where(lt(driverLocations.receivedAt, new Date(Date.now() - 90 * day)));
+  await db.delete(phoneVerifications).where(lt(phoneVerifications.expiresAt, new Date(Date.now() - 7 * day)));
 }
 
 export function startBackgroundJobs() {

@@ -9,7 +9,7 @@ import { fmtDateTime, formatMoney } from '../../lib/format';
 import { DataTable } from '../../components/DataTable';
 import { OrderStatusBadge, PaymentRecordBadge, PaymentStatusBadge } from '../../components/status';
 import { Button, Card, ConfirmDialog, Input, PageHeader, Pagination, SearchInput, Select, Tabs, useToast } from '../../components/ui';
-import { t } from '../../i18n';
+import { t } from '../../lib/i18n';
 
 export default function Payments() {
   const [sp, setSp] = useSearchParams();
@@ -27,46 +27,46 @@ export default function Payments() {
   const list = useQuery({ queryKey: ['payments', query], queryFn: () => api.get(`/admin/payments${query}`), enabled: tab === 'payments', placeholderData: keepPreviousData });
   const out = useQuery({ queryKey: ['outstanding', page], queryFn: () => api.get(`/admin/payments/outstanding?page=${page}&pageSize=25`), enabled: tab === 'outstanding', placeholderData: keepPreviousData });
   const refresh = () => qc.invalidateQueries({ predicate: (x) => ['payments', 'outstanding'].includes(String(x.queryKey[0])) });
-  const verify = useMutation({ mutationFn: (id: number) => api.post(`/admin/payments/${id}/verify`, {}), onSuccess: () => { toast.success(t('pay.paymentVerified')); refresh(); }, onError: toast.error });
+  const verify = useMutation({ mutationFn: (id: number) => api.post(`/admin/payments/${id}/verify`, {}), onSuccess: () => { toast.success(t('Payment verified')); refresh(); }, onError: toast.error });
   const action = useMutation({
     mutationFn: ({ kind, id, reason }: { kind: string; id: number; reason: string }) => api.post(`/admin/payments/${id}/${kind}`, { reason }),
-    onSuccess: () => { toast.success(t('pay.saved')); setAct(null); refresh(); },
+    onSuccess: () => { toast.success(t('Saved')); setAct(null); refresh(); },
     onError: toast.error,
   });
   return (
     <div>
       <PageHeader
-        title={t('admin.nav.payments')}
-        subtitle={t('pay.verifyCustomerPaymentsRecord')}
-        actions={can('reports.export') && <Button variant="secondary" icon={FileSpreadsheet} onClick={() => download(`/admin/payments/export${qs({ status, q, from, to })}`, 'payments.xlsx').catch(toast.error)}>{t('inv.export')}</Button>}
+        title={t('Payments')}
+        subtitle={t('Verify customer payments, record receipts and follow up outstanding balances. No payment provider is connected — every payment is verified by finance.')}
+        actions={can('reports.export') && <Button variant="secondary" icon={FileSpreadsheet} onClick={() => download(`/admin/payments/export${qs({ status, q, from, to })}`, 'payments.xlsx').catch(toast.error)}>{t('Export')}</Button>}
       />
-      <Tabs className="mb-4" value={tab} onChange={(v) => { setSp({ tab: v }); setPage(1); }} tabs={[{ value: 'payments', label: t('pay.paymentRecords') }, { value: 'outstanding', label: t('ov.outstanding') }]} />
+      <Tabs className="mb-4" value={tab} onChange={(v) => { setSp({ tab: v }); setPage(1); }} tabs={[{ value: 'payments', label: t('Payment records') }, { value: 'outstanding', label: t('Outstanding balances') }]} />
       {tab === 'payments' ? (
         <Card>
           <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 p-3">
-            <SearchInput className="w-full sm:w-72" value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t('pay.referenceProviderRefOrder')} />
-            <Select className="w-52" aria-label={t('ordersList.status')} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-              <option value="">{t('pay.allStatuses')}</option>
-              {Object.entries(PAYMENT_RECORD_STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            <SearchInput className="w-full sm:w-72" value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t('Reference, provider ref, order, customer')} />
+            <Select className="w-52" aria-label={t('Status')} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              <option value="">{t('All statuses')}</option>
+              {Object.entries(PAYMENT_RECORD_STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
             </Select>
-            <Input type="date" aria-label={t('range.from')} className="w-[150px]" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <Input type="date" aria-label={t('range.to')} className="w-[150px]" value={to} onChange={(e) => setTo(e.target.value)} />
-            {list.data && <span className="ml-auto text-xs text-ink-500">{list.data.total} payments · {formatMoney(list.data.sum)}</span>}
+            <Input type="date" aria-label={t('From')} className="w-[150px]" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" aria-label={t('To')} className="w-[150px]" value={to} onChange={(e) => setTo(e.target.value)} />
+            {list.data && <span className="ml-auto text-xs text-ink-500">{t('{total} payments · {sum}', { total: list.data.total, sum: formatMoney(list.data.sum) })}</span>}
           </div>
           <DataTable
             rows={list.data?.rows}
             loading={list.isFetching}
             error={list.error}
             rowKey={(p: any) => p.id}
-            empty={{ icon: Wallet, title: t('pay.noPaymentsMatch') }}
+            empty={{ icon: Wallet, title: t('No payments match') }}
             columns={[
-              { key: 'r', header: t('od.reference'), cell: (p: any) => <div><p className="font-medium">{p.reference}</p><p className="text-xs text-ink-500">{fmtDateTime(p.paidAt)} · {p.source.toLowerCase()}</p></div> },
-              { key: 'o', header: t('pay.orderCustomer'), cell: (p: any) => <div><Link to={`/admin/orders/${p.orderId}`} className="text-sm font-medium text-brand hover:underline">{p.orderNumber}</Link><p className="text-xs text-ink-500">{p.customerName}</p></div> },
-              { key: 'm', header: t('od.methodRef'), cell: (p: any) => <div className="text-xs"><p>{p.method}</p><p className="text-ink-500">{p.providerReference ?? '—'}</p></div> },
-              { key: 'a', header: t('orders.amount'), align: 'right', cell: (p: any) => <span className="font-medium">{formatMoney(p.amount)}</span> },
-              { key: 'ob', header: t('pay.orderBalance'), align: 'right', cell: (p: any) => <span className="text-xs">{formatMoney(p.orderOutstanding)}</span> },
-              { key: 's', header: t('ordersList.status'), cell: (p: any) => <PaymentRecordBadge status={p.status} /> },
-              { key: 'v', header: t('pay.verifiedBy'), cell: (p: any) => <span className="text-xs">{p.verifiedBy ?? (p.failureReason ? <span className="text-red-700">{p.failureReason}</span> : '—')}</span> },
+              { key: 'r', header: t('Reference'), cell: (p: any) => <div><p className="font-medium">{p.reference}</p><p className="text-xs text-ink-500">{fmtDateTime(p.paidAt)} · {p.source.toLowerCase()}</p></div> },
+              { key: 'o', header: t('Order / customer'), cell: (p: any) => <div><Link to={`/admin/orders/${p.orderId}`} className="text-sm font-medium text-brand hover:underline">{p.orderNumber}</Link><p className="text-xs text-ink-500">{p.customerName}</p></div> },
+              { key: 'm', header: t('Method / provider ref.'), cell: (p: any) => <div className="text-xs"><p>{t(p.method)}</p><p className="text-ink-500">{p.providerReference ?? '—'}</p></div> },
+              { key: 'a', header: t('Amount'), align: 'right', cell: (p: any) => <span className="font-medium">{formatMoney(p.amount)}</span> },
+              { key: 'ob', header: t('Order balance'), align: 'right', cell: (p: any) => <span className="text-xs">{formatMoney(p.orderOutstanding)}</span> },
+              { key: 's', header: t('Status'), cell: (p: any) => <PaymentRecordBadge status={p.status} /> },
+              { key: 'v', header: t('Verified by'), cell: (p: any) => <span className="text-xs">{p.verifiedBy ?? (p.failureReason ? <span className="text-red-700">{p.failureReason}</span> : '—')}</span> },
               {
                 key: 'act',
                 header: '',
@@ -74,11 +74,11 @@ export default function Payments() {
                   <span className="flex justify-end gap-1">
                     {p.status === 'PENDING_VERIFICATION' && can('payments.verify') && (
                       <>
-                        <Button size="xs" loading={verify.isPending && verify.variables === p.id} onClick={() => verify.mutate(p.id)}>{t('pay.verify')}</Button>
-                        <Button size="xs" variant="ghost" className="text-red-600" onClick={() => setAct({ kind: 'reject', p })}>{t('od.reject')}</Button>
+                        <Button size="xs" loading={verify.isPending && verify.variables === p.id} onClick={() => verify.mutate(p.id)}>{t('Verify')}</Button>
+                        <Button size="xs" variant="ghost" className="text-red-600" onClick={() => setAct({ kind: 'reject', p })}>{t('Reject')}</Button>
                       </>
                     )}
-                    {p.status === 'VERIFIED' && can('payments.refund') && <Button size="xs" variant="ghost" onClick={() => setAct({ kind: 'refund', p })}>{t('pay.refund')}</Button>}
+                    {p.status === 'VERIFIED' && can('payments.refund') && <Button size="xs" variant="ghost" onClick={() => setAct({ kind: 'refund', p })}>{t('Refund')}</Button>}
                   </span>
                 ),
               },
@@ -88,23 +88,23 @@ export default function Payments() {
         </Card>
       ) : (
         <Card>
-          {out.data && <div className="border-b border-ink-100 px-4 py-3 text-sm">{out.data.total} orders with balances · <b>{formatMoney(out.data.sum)}</b> {t('pay.outstanding2')}</div>}
+          {out.data && <div className="border-b border-ink-100 px-4 py-3 text-sm">{t('{n} orders with a balance · {amount} still to pay', { n: out.data.total, amount: formatMoney(out.data.sum) })}</div>}
           <DataTable
             rows={out.data?.rows}
             loading={out.isFetching}
             error={out.error}
             rowKey={(o: any) => o.id}
-            empty={{ icon: Wallet, title: t('pay.noOutstandingBalances') }}
+            empty={{ icon: Wallet, title: t('No outstanding balances') }}
             columns={[
-              { key: 'o', header: t('ordersList.order'), cell: (o: any) => <Link to={`/admin/orders/${o.id}`} className="font-medium text-brand hover:underline">{o.orderNumber}</Link> },
-              { key: 'c', header: t('enum.role.CUSTOMER'), cell: (o: any) => <div><p className="text-sm">{o.customerName}</p><p className="text-xs text-ink-500">{o.customerPhone}</p></div> },
-              { key: 'm', header: t('od.method'), cell: (o: any) => <span className="text-xs">{o.method}{o.payOnDelivery && ' (on delivery)'}</span> },
-              { key: 't', header: t('whatsapp.total'), align: 'right', cell: (o: any) => formatMoney(o.total) },
-              { key: 'p', header: t('enum.paymentStatus.PAID'), align: 'right', cell: (o: any) => formatMoney(o.amountPaid) },
-              { key: 'b', header: t('pay.outstanding'), align: 'right', cell: (o: any) => <span className="font-semibold text-amber-700">{formatMoney(o.outstanding)}</span> },
-              { key: 'ps', header: t('whatsapp.payment'), cell: (o: any) => <PaymentStatusBadge status={o.paymentStatus} /> },
-              { key: 'os', header: t('ordersList.order'), cell: (o: any) => <OrderStatusBadge status={o.status} /> },
-              { key: 'age', header: t('pay.age'), align: 'right', cell: (o: any) => <span className="text-xs">{o.ageDays} d</span> },
+              { key: 'o', header: t('Order'), cell: (o: any) => <Link to={`/admin/orders/${o.id}`} className="font-medium text-brand hover:underline">{o.orderNumber}</Link> },
+              { key: 'c', header: t('Customer'), cell: (o: any) => <div><p className="text-sm">{o.customerName}</p><p className="text-xs text-ink-500">{o.customerPhone}</p></div> },
+              { key: 'm', header: t('Method'), cell: (o: any) => <span className="text-xs">{t(o.method)}</span> },
+              { key: 't', header: t('Total'), align: 'right', cell: (o: any) => formatMoney(o.total) },
+              { key: 'p', header: t('Paid'), align: 'right', cell: (o: any) => formatMoney(o.amountPaid) },
+              { key: 'b', header: t('Outstanding'), align: 'right', cell: (o: any) => <span className="font-semibold text-amber-700">{formatMoney(o.outstanding)}</span> },
+              { key: 'ps', header: t('Payment'), cell: (o: any) => <PaymentStatusBadge status={o.paymentStatus} /> },
+              { key: 'os', header: t('Order'), cell: (o: any) => <OrderStatusBadge status={o.status} /> },
+              { key: 'age', header: t('Age'), align: 'right', cell: (o: any) => <span className="text-xs">{o.ageDays} d</span> },
             ]}
           />
           {out.data && <Pagination page={page} pageSize={25} total={out.data.total} onPage={setPage} />}
@@ -113,12 +113,12 @@ export default function Payments() {
       <ConfirmDialog
         open={!!act}
         onClose={() => setAct(null)}
-        title={act?.kind === 'refund' ? t('pay.recordRefund') : t('od.rejectPayment')}
+        title={act?.kind === 'refund' ? t('Record refund') : t('Reject payment')}
         description={act ? `${act.p.reference} · ${formatMoney(act.p.amount)} · ${act.p.orderNumber}` : ''}
-        reasonLabel={t('od.reason')}
+        reasonLabel={t('Reason')}
         reasonRequired
         tone="danger"
-        confirmLabel={act?.kind === 'refund' ? t('pay.recordRefund') : t('od.reject')}
+        confirmLabel={act?.kind === 'refund' ? t('Record refund') : t('Reject')}
         loading={action.isPending}
         onConfirm={(reason) => act && action.mutate({ kind: act.kind, id: act.p.id, reason })}
       />

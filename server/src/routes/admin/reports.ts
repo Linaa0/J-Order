@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { DELIVERY_STATUS_LABELS } from '@jgo/shared';
+import { DELIVERY_AREA_LABELS, findWay, ORDER_STATUS_LABELS, PROBLEM_CATEGORY_LABELS, type DeliveryArea, type OrderStatus } from '@jgo/shared';
 import { getDb } from '../../db/client';
 import { parse, isoDate } from '../../lib/validate';
 import { addDays, kigaliDayStartUtc, resolveRange } from '../../lib/time';
@@ -28,7 +28,7 @@ adminReportsRouter.get('/overview', requirePermission('reports.view'), async (re
   res.json(await getOverview(getDb(), range, a.permissions.has('reports.financial')));
 });
 
-const REPORTS = ['orders', 'deliveries', 'payments', 'sales', 'inventory', 'fleet', 'customers'] as const;
+const REPORTS = ['orders', 'handovers', 'problems', 'payments', 'sales', 'inventory', 'customers'] as const;
 const FINANCIAL: (typeof REPORTS)[number][] = ['payments', 'sales'];
 
 adminReportsRouter.get('/export/:type', requirePermission('reports.export'), async (req, res) => {
@@ -47,7 +47,7 @@ adminReportsRouter.get('/export/:type', requirePermission('reports.export'), asy
   switch (type) {
     case 'orders': {
       const data = await rows(db, sql`
-        select o.order_number, c.display_name as customer, o.status, o.payment_status, o.classification, o.total_quantity, o.total_weight_kg, o.total, o.amount_paid, o.total - o.amount_paid as outstanding, o.created_at, o.delivered_at,
+        select o.order_number, c.display_name as customer, o.status, o.payment_status, o.delivery_area, o.delivery_way, o.total_quantity, o.total_weight_kg, o.total, o.amount_paid, o.total - o.amount_paid as outstanding, o.created_at, o.delivered_at,
           (select string_agg(oi.product_name || ' × ' || oi.quantity, '; ') from order_items oi where oi.order_id = o.id) as products
         from orders o join customers c on c.id = o.customer_id
         where o.created_at >= ${start} and o.created_at < ${end} order by o.created_at`);
@@ -64,11 +64,17 @@ adminReportsRouter.get('/export/:type', requirePermission('reports.export'), asy
           { header: 'Paid', key: 'amount_paid', width: 11, type: 'money' },
           { header: 'Status', key: 'status', width: 13 },
           { header: 'Payment', key: 'payment_status', width: 13 },
-          { header: 'Class', key: 'classification', width: 8 },
+          { header: 'Area', key: 'area', width: 11 },
+          { header: 'Delivery way', key: 'way', width: 12 },
           { header: 'Ordered', key: 'created_at', width: 14, type: 'datetime' },
-          { header: 'Delivered', key: 'delivered_at', width: 14, type: 'datetime' },
+          { header: 'Received', key: 'delivered_at', width: 14, type: 'datetime' },
         ],
-        rows: data,
+        rows: data.map((d) => ({
+          ...d,
+          status: ORDER_STATUS_LABELS[d.status as OrderStatus] ?? d.status,
+          area: DELIVERY_AREA_LABELS[d.delivery_area as DeliveryArea] ?? '',
+          way: findWay(s.deliveryWays, d.delivery_way)?.label ?? '',
+        })),
         totals: {
           total_quantity: data.reduce((x, d) => x + Number(d.total_quantity), 0),
           total_weight_kg: data.reduce((x, d) => x + Number(d.total_weight_kg), 0),
@@ -81,36 +87,62 @@ adminReportsRouter.get('/export/:type', requirePermission('reports.export'), asy
       }
       break;
     }
-    case 'deliveries': {
+    case 'handovers': {
       const data = await rows(db, sql`
-        select d.reference, g.reference as group_ref, d.status, d.planned_date, t.registration_number as truck, t.capacity_kg, u.full_name as driver,
-          d.total_weight_kg, round(d.total_weight_kg / t.capacity_kg * 100, 1) as utilization, d.route_distance_km, d.route_source,
-          (select count(*) from delivery_stops s where s.delivery_id = d.id and s.status <> 'REMOVED')::int as stops,
-          (select count(*) from delivery_stops s where s.delivery_id = d.id and s.status = 'DELIVERED')::int as delivered,
-          (select count(*) from delivery_stops s where s.delivery_id = d.id and s.status = 'FAILED')::int as failed,
-          d.started_at, d.completed_at
-        from deliveries d join trucks t on t.id = d.truck_id left join drivers dr on dr.id = d.driver_id left join users u on u.id = dr.user_id
-        left join delivery_groups g on g.id = d.group_id
-        where d.planned_date between ${range.from}::date and ${range.to}::date order by d.planned_date, d.id`);
+        select h.reference, h.handed_over_at as created_at, h.delivery_way, h.driver_name, h.driver_phone, h.vehicle_plate, h.order_count, h.total_weight_kg, h.trips,
+          h.special_case, u.full_name as handed_over_by,
+          (select string_agg(o.order_number, ', ' order by o.order_number) from orders o where o.handover_id = h.id) as orders
+        from handovers h join users u on u.id = h.handed_over_by_id
+        where h.status = 'HANDED_OVER' and h.handed_over_at >= ${start} and h.handed_over_at < ${end} order by h.handed_over_at`);
       table = {
-        title: 'Delivery report',
-        filename: `deliveries-${range.from}-${range.to}`,
+        title: 'Trips handed to drivers',
+        filename: `handovers-${range.from}-${range.to}`,
         columns: [
-          { header: 'Trip', key: 'reference', width: 13 },
-          { header: 'Group', key: 'group_ref', width: 13 },
-          { header: 'Date', key: 'planned_date', width: 10, type: 'date' },
-          { header: 'Status', key: 'status_label', width: 13 },
-          { header: 'Truck', key: 'truck', width: 10 },
-          { header: 'Driver', key: 'driver', width: 15 },
-          { header: 'Stops', key: 'stops', width: 6, type: 'number' },
-          { header: 'Delivered', key: 'delivered', width: 8, type: 'number' },
-          { header: 'Failed', key: 'failed', width: 6, type: 'number' },
-          { header: 'Load kg', key: 'total_weight_kg', width: 8, type: 'weight' },
-          { header: 'Util. %', key: 'utilization', width: 7, type: 'number' },
-          { header: 'Distance km', key: 'route_distance_km', width: 9, type: 'number' },
-          { header: 'Distance basis', key: 'route_source', width: 11 },
+          { header: 'Trip', key: 'reference', width: 15 },
+          { header: 'Date', key: 'created_at', width: 14, type: 'datetime' },
+          { header: 'Delivery way', key: 'way', width: 12 },
+          { header: 'Driver', key: 'driver_name', width: 16 },
+          { header: 'Phone', key: 'driver_phone', width: 13 },
+          { header: 'Vehicle', key: 'vehicle_plate', width: 10 },
+          { header: 'Orders', key: 'order_count', width: 7, type: 'number' },
+          { header: 'Order numbers', key: 'orders', width: 30 },
+          { header: 'Load kg', key: 'total_weight_kg', width: 9, type: 'weight' },
+          { header: 'Trips', key: 'trips', width: 6, type: 'number' },
+          { header: 'Special case', key: 'special', width: 9 },
+          { header: 'By', key: 'handed_over_by', width: 14 },
         ],
-        rows: data.map((d) => ({ ...d, date: String(d.planned_date).slice(0, 10), status_label: DELIVERY_STATUS_LABELS[d.status as keyof typeof DELIVERY_STATUS_LABELS], route_source: d.route_source === 'ROAD' ? 'Road' : 'Straight-line' })),
+        rows: data.map((d) => ({ ...d, way: findWay(s.deliveryWays, d.delivery_way)?.label ?? d.delivery_way, special: d.special_case ? 'Below minimum' : '' })),
+        totals: {
+          order_count: data.reduce((x, d) => x + Number(d.order_count), 0),
+          total_weight_kg: data.reduce((x, d) => x + Number(d.total_weight_kg), 0),
+          trips: data.reduce((x, d) => x + Number(d.trips), 0),
+        },
+      };
+      break;
+    }
+    case 'problems': {
+      const data = await rows(db, sql`
+        select o.order_number, c.display_name as customer, p.category, p.description, p.created_at, p.outcome, p.resolution, p.resolved_at, u.full_name as resolved_by
+        from order_problems p join orders o on o.id = p.order_id join customers c on c.id = o.customer_id left join users u on u.id = p.resolved_by_id
+        where p.created_at >= ${start} and p.created_at < ${end} order by p.created_at`);
+      table = {
+        title: 'Problems reported by customers',
+        filename: `problems-${range.from}-${range.to}`,
+        columns: [
+          { header: 'Order', key: 'order_number', width: 15 },
+          { header: 'Customer', key: 'customer', width: 18 },
+          { header: 'Problem', key: 'category_label', width: 18 },
+          { header: 'Details', key: 'description', width: 30 },
+          { header: 'Reported', key: 'created_at', width: 14, type: 'datetime' },
+          { header: 'Outcome', key: 'outcome_label', width: 13 },
+          { header: 'What was done', key: 'resolution', width: 30 },
+          { header: 'By', key: 'resolved_by', width: 14 },
+        ],
+        rows: data.map((d) => ({
+          ...d,
+          category_label: PROBLEM_CATEGORY_LABELS[d.category as keyof typeof PROBLEM_CATEGORY_LABELS] ?? d.category,
+          outcome_label: d.outcome === 'RESOLVED' ? 'Resolved' : d.outcome === 'REDELIVER' ? 'Delivered again' : 'Open',
+        })),
       };
       break;
     }
@@ -181,33 +213,6 @@ adminReportsRouter.get('/export/:type', requirePermission('reports.export'), asy
           { header: 'Physical now', key: 'physical_qty', width: 10, type: 'number' },
           { header: 'Reserved now', key: 'reserved_qty', width: 10, type: 'number' },
           { header: 'Available now', key: 'available', width: 10, type: 'number' },
-        ],
-        rows: data,
-      };
-      break;
-    }
-    case 'fleet': {
-      const data = await rows(db, sql`
-        select t.code, t.registration_number, t.capacity_kg, t.operational_status, t.maintenance_status,
-          count(d.id)::int as trips, coalesce(sum(d.total_weight_kg),0) as weight,
-          round(avg(d.total_weight_kg / t.capacity_kg * 100), 1) as avg_util, coalesce(sum(d.route_distance_km),0) as distance,
-          (select coalesce(sum(cost),0) from truck_maintenance tm where tm.truck_id = t.id and tm.start_date between ${range.from}::date and ${range.to}::date) as maintenance_cost
-        from trucks t left join deliveries d on d.truck_id = t.id and d.status in ('COMPLETED','PARTIALLY_COMPLETED') and d.completed_at >= ${start} and d.completed_at < ${end}
-        group by t.id order by t.capacity_kg, t.code`);
-      table = {
-        title: 'Fleet utilisation report',
-        filename: `fleet-${range.from}-${range.to}`,
-        columns: [
-          { header: 'Truck', key: 'code', width: 9 },
-          { header: 'Registration', key: 'registration_number', width: 12 },
-          { header: 'Capacity kg', key: 'capacity_kg', width: 10, type: 'number' },
-          { header: 'Status', key: 'operational_status', width: 9 },
-          { header: 'Maintenance', key: 'maintenance_status', width: 11 },
-          { header: 'Trips', key: 'trips', width: 6, type: 'number' },
-          { header: 'Load kg', key: 'weight', width: 10, type: 'weight' },
-          { header: 'Avg util. %', key: 'avg_util', width: 9, type: 'number' },
-          { header: 'Distance km', key: 'distance', width: 9, type: 'number' },
-          { header: 'Maint. cost', key: 'maintenance_cost', width: 10, type: 'money' },
         ],
         rows: data,
       };

@@ -7,13 +7,13 @@ import { fmtDate, fmtDateTime, fmtWindow, formatMoney } from '../../lib/format';
 import { DataTable } from '../../components/DataTable';
 import { OrderStatusBadge, PaymentStatusBadge } from '../../components/status';
 import { Button, Card, PageHeader, Pagination, Segmented } from '../../components/ui';
-import { t } from '../../i18n';
+import { t } from '../../lib/i18n';
 
 const FILTERS = {
   all: undefined,
-  active: 'PENDING,UNDER_REVIEW,APPROVED,PROCESSING,READY_FOR_DISPATCH,ASSIGNED,OUT_FOR_DELIVERY,FAILED_DELIVERY',
+  active: 'NEW,AWAITING_PAYMENT,READY_AT_STORE,ON_THE_WAY,PROBLEM_REPORTED',
   delivered: 'DELIVERED',
-  closed: 'CANCELLED,REJECTED',
+  closed: 'CANCELLED',
 } as const;
 
 export default function CustomerOrders() {
@@ -28,11 +28,11 @@ export default function CustomerOrders() {
   return (
     <div>
       <PageHeader
-        title={t('nav.myOrders')}
-        subtitle={t('ordersList.subtitle')}
+        title={t('My orders')}
+        subtitle={t('Track deliveries, download invoices and manage payments.')}
         actions={
           <Link to="/app/shop">
-            <Button icon={ShoppingCart}>{t('ordersList.newOrder')}</Button>
+            <Button icon={ShoppingCart}>{t('New order')}</Button>
           </Link>
         }
       />
@@ -44,10 +44,10 @@ export default function CustomerOrders() {
             setPage(1);
           }}
           options={[
-            { value: 'all', label: t('ordersList.all') },
-            { value: 'active', label: t('ordersList.active') },
-            { value: 'delivered', label: t('ordersList.delivered') },
-            { value: 'closed', label: t('ordersList.closed') },
+            { value: 'all', label: t('All') },
+            { value: 'active', label: t('Active') },
+            { value: 'delivered', label: t('Delivered') },
+            { value: 'closed', label: t('Cancelled') },
           ]}
         />
       </div>
@@ -59,14 +59,14 @@ export default function CustomerOrders() {
           onRetry={() => q.refetch()}
           rowKey={(r: any) => r.id}
           onRowClick={(r: any) => nav(`/app/orders/${r.id}`)}
-          empty={{ icon: ClipboardList, title: t('ordersList.empty'), description: t('ordersList.emptyBody') }}
+          empty={{ icon: ClipboardList, title: t('No orders here'), description: t('Orders you place will appear here.') }}
           columns={[
-            { key: 'n', header: t('ordersList.order'), cell: (r: any) => <div><p className="font-medium">{r.orderNumber}</p><p className="text-xs text-ink-500">{fmtDateTime(r.createdAt)}</p></div> },
-            { key: 'items', header: t('nav.products'), cell: (r: any) => <span className="text-ink-700">{r.items.map((i: any) => `${i.name} × ${i.quantity}`).join(', ')}</span>, className: 'max-w-[280px]' },
-            { key: 'del', header: t('orders.delivery'), cell: (r: any) => <span className="text-xs text-ink-600">{r.preferredDate ? `${fmtDate(r.preferredDate)} · ${fmtWindow(r.preferredWindowStart, r.preferredWindowEnd)}` : t('orders.deliveryEarliest')}</span> },
-            { key: 'total', header: t('orders.total'), align: 'right', cell: (r: any) => <span className="font-medium">{formatMoney(r.total)}</span> },
-            { key: 'pay', header: t('whatsapp.payment'), cell: (r: any) => <PaymentStatusBadge status={r.paymentStatus} /> },
-            { key: 'st', header: t('ordersList.status'), cell: (r: any) => <OrderStatusBadge status={r.status} /> },
+            { key: 'n', header: t('Order'), cell: (r: any) => <div><p className="font-medium">{r.orderNumber}</p><p className="text-xs text-ink-500">{fmtDateTime(r.createdAt)}</p></div> },
+            { key: 'items', header: t('Products'), cell: (r: any) => <span className="text-ink-700">{r.items.map((i: any) => `${i.name} × ${i.quantity}`).join(', ')}</span>, className: 'max-w-[280px]' },
+            { key: 'del', header: t('Delivery'), cell: (r: any) => <span className="text-xs text-ink-600">{r.preferredDate ? `${fmtDate(r.preferredDate)} · ${fmtWindow(r.preferredWindowStart, r.preferredWindowEnd)}` : t('Earliest available')}</span> },
+            { key: 'total', header: t('Total'), align: 'right', cell: (r: any) => <span className="font-medium">{formatMoney(r.total)}</span> },
+            { key: 'pay', header: t('Payment'), cell: (r: any) => <PaymentStatusBadge status={r.paymentStatus} /> },
+            { key: 'st', header: t('Status'), cell: (r: any) => <OrderStatusBadge status={r.status} customer /> },
           ]}
         />
         {q.data && <Pagination page={page} pageSize={15} total={q.data.total} onPage={setPage} />}

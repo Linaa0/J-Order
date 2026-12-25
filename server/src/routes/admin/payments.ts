@@ -15,6 +15,47 @@ import { audit } from '../../services/audit';
 
 export const adminPaymentsRouter = Router();
 
+/**
+ * Finance's to-do list: orders Sales has accepted that still need their
+ * payment confirmed, each with the payments the customer has declared.
+ */
+adminPaymentsRouter.get('/queue', requirePermission('payments.view'), async (_req, res) => {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: orders.id,
+      orderNumber: orders.orderNumber,
+      status: orders.status,
+      total: orders.total,
+      amountPaid: orders.amountPaid,
+      paymentStatus: orders.paymentStatus,
+      deliveryWay: orders.deliveryWay,
+      reviewedAt: orders.reviewedAt,
+      createdAt: orders.createdAt,
+      customerName: customers.displayName,
+      customerPhone: customers.phone,
+      paymentMethod: paymentMethods.name,
+      paymentMethodId: orders.paymentMethodId,
+    })
+    .from(orders)
+    .innerJoin(customers, eq(customers.id, orders.customerId))
+    .innerJoin(paymentMethods, eq(paymentMethods.id, orders.paymentMethodId))
+    .where(eq(orders.status, 'AWAITING_PAYMENT'))
+    .orderBy(orders.reviewedAt);
+  const ids = rows.map((r) => r.id);
+  const pays = ids.length
+    ? await db
+        .select({ id: payments.id, orderId: payments.orderId, reference: payments.reference, amount: payments.amount, status: payments.status, providerReference: payments.providerReference, payerPhone: payments.payerPhone, paidAt: payments.paidAt, method: paymentMethods.name, source: payments.source })
+        .from(payments)
+        .innerJoin(paymentMethods, eq(paymentMethods.id, payments.methodId))
+        .where(inArray(payments.orderId, ids))
+        .orderBy(payments.id)
+    : [];
+  res.json({
+    orders: rows.map((r) => ({ ...r, outstanding: (Number(r.total) - Number(r.amountPaid)).toFixed(2), payments: pays.filter((p) => p.orderId === r.id) })),
+  });
+});
+
 function paymentWhere(q: Record<string, unknown>) {
   const conds = [];
   const status = qArray(q.status);
@@ -85,7 +126,7 @@ adminPaymentsRouter.get('/', requirePermission('payments.view'), async (req, res
 /** Orders with an outstanding balance (unpaid and partially paid). */
 adminPaymentsRouter.get('/outstanding', requirePermission('payments.view'), async (req, res) => {
   const p = parse(paginationSchema, req.query);
-  const where = and(sql`${orders.status} not in ('CANCELLED','REJECTED')`, sql`${orders.total} > ${orders.amountPaid}`);
+  const where = and(sql`${orders.status} not in ('CANCELLED')`, sql`${orders.total} > ${orders.amountPaid}`);
   const [{ n, sum }] = await getDb()
     .select({ n: sql<number>`count(*)::int`, sum: sql<string>`coalesce(sum(${orders.total} - ${orders.amountPaid}),0)` })
     .from(orders)

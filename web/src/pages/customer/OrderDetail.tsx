@@ -1,22 +1,23 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Download, MapPin, MessageCircle, Phone, Truck, Wallet } from 'lucide-react';
-import { api, download, newIdempotencyKey } from '../../lib/api';
-import { useAuth } from '../../lib/auth';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { ArrowLeft, CheckCircle2, Clock, Download, MapPin, Phone, Store, TriangleAlert, Truck, Wallet } from 'lucide-react';
+import { CUSTOMER_STATUS_LABELS, PAYMENT_STATUS_LABELS, PROBLEM_CATEGORY_LABELS, PROBLEM_REPORT_DAYS, findWay } from '@jgo/shared';
 import { useConfig } from '../../lib/branding';
-import { failureReasonLabel, historyLabel } from '../../lib/labels';
-import { orderWhatsAppMessage } from '../../lib/whatsapp';
-import { WhatsAppButton } from '../../components/WhatsApp';
-import { t } from '../../i18n';
+import { ReportProblemModal, useRefreshAll } from '../../components/orderActions';
+import { api, download, newIdempotencyKey } from '../../lib/api';
 import { fmtDate, fmtDateTime, fmtWindow, formatMoney, formatWeight } from '../../lib/format';
 import { MapView } from '../../components/MapView';
-import { DeliveryStatusBadge, OrderStatusBadge, PaymentRecordBadge, PaymentStatusBadge } from '../../components/status';
-import { Alert, Button, Card, CardHeader, ConfirmDialog, DL, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, useToast } from '../../components/ui';
+import { OrderStatusBadge, PaymentRecordBadge, PaymentStatusBadge } from '../../components/status';
+import { Alert, Button, Card, CardHeader, ConfirmDialog, cx, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, useToast } from '../../components/ui';
 import { OrderProgress } from './OrderProgress';
+import { WhatsAppButton } from '../../components/WhatsApp';
+import { orderWhatsAppMessage } from '../../lib/whatsapp';
+import { whatsappLink } from '@jgo/shared';
+import { t } from '../../lib/i18n';
 
 function PaymentModal({ order, open, onClose }: { order: any; open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
+  const refresh = useRefreshAll();
   const toast = useToast();
   const [amount, setAmount] = useState(order.outstanding);
   const [ref, setRef] = useState('');
@@ -25,8 +26,8 @@ function PaymentModal({ order, open, onClose }: { order: any; open: boolean; onC
   const m = useMutation({
     mutationFn: () => api.post(`/customer/orders/${order.id}/payments`, { amount, providerReference: ref || null, payerPhone: phone || null, idempotencyKey: key }),
     onSuccess: () => {
-      toast.success(t('orders.paymentSubmitted'));
-      qc.invalidateQueries({ queryKey: ['customer-order', String(order.id)] });
+      toast.success(t('Payment sent. Our finance team will confirm it shortly.'));
+      refresh();
       onClose();
     },
     onError: toast.error,
@@ -35,32 +36,28 @@ function PaymentModal({ order, open, onClose }: { order: any; open: boolean; onC
     <Modal
       open={open}
       onClose={onClose}
-      title={t('orders.submitPaymentTitle')}
-      description={t('orders.submitPaymentDesc', { order: order.orderNumber, amount: formatMoney(order.outstanding) })}
+      title={t('I have paid')}
+      description={t('Order {order} · {amount} to pay', { order: order.orderNumber, amount: formatMoney(order.outstanding) })}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button loading={m.isPending} onClick={() => m.mutate()}>
-            {t('orders.submitForVerification')}
-          </Button>
+          <Button variant="secondary" onClick={onClose}>{t('Cancel')}</Button>
+          <Button loading={m.isPending} onClick={() => m.mutate()}>{t('Send payment details')}</Button>
         </>
       }
     >
       {order.paymentMethod.instructions && (
-        <Alert tone="info" className="mb-4" title={t('orders.payingWith', { method: order.paymentMethod.name })}>
-          <span className="whitespace-pre-line">{order.paymentMethod.instructions}</span>
+        <Alert tone="info" className="mb-4" title={t('Paying with {method}', { method: t(order.paymentMethod.name) })}>
+          <span className="whitespace-pre-line">{t(order.paymentMethod.instructions)}</span>
         </Alert>
       )}
       <div className="space-y-3">
-        <Field label={t('orders.amountPaid')} required>
+        <Field label={t('Amount paid (RWF)')} required>
           <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
         </Field>
-        <Field label={t('orders.transactionRef')} required={order.paymentMethod.requiresReference} hint={t('orders.transactionRefHint')}>
+        <Field label={t('Transaction reference')} required={order.paymentMethod.requiresReference} hint={t('The ID in your Mobile Money or bank confirmation message')}>
           <Input value={ref} onChange={(e) => setRef(e.target.value)} />
         </Field>
-        <Field label={t('orders.payerPhone')}>
+        <Field label={t('Phone number used to pay')}>
           <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
       </div>
@@ -68,131 +65,230 @@ function PaymentModal({ order, open, onClose }: { order: any; open: boolean; onC
   );
 }
 
+
+/** What is happening with the order right now, and what the customer can do. */
+function NowPanel({ o, onPay, onReport }: { o: any; onPay: () => void; onReport: () => void }) {
+  const toast = useToast();
+  const refresh = useRefreshAll();
+  const { deliveryWays, company } = useConfig();
+  const [confirming, setConfirming] = useState(false);
+  const received = useMutation({
+    mutationFn: () => api.post(`/customer/orders/${o.id}/received`, {}),
+    onSuccess: () => {
+      toast.success(t('Thank you for confirming. Enjoy your gas!'));
+      setConfirming(false);
+      refresh();
+    },
+    onError: toast.error,
+  });
+  const declared = o.payments.some((p: any) => p.status === 'PENDING_VERIFICATION');
+  const owes = Number(o.outstanding) > 0;
+  const way = findWay(deliveryWays, o.deliveryWay);
+  const openProblem = o.problems.filter((p: any) => !p.resolvedAt).at(-1);
+  const lastResolved = o.problems.filter((p: any) => p.resolvedAt).at(-1);
+  const deliveredAt = o.deliveredAt ? new Date(o.deliveredAt).getTime() : null;
+  const canReportAfter = o.status === 'DELIVERED' && deliveredAt && Date.now() - deliveredAt < PROBLEM_REPORT_DAYS * 86_400_000;
+
+  let icon = Clock;
+  let tone = 'bg-ink-50';
+  let title = '';
+  let body: React.ReactNode = null;
+  let actions: React.ReactNode = null;
+  const payBtn = owes && !declared && o.status !== 'CANCELLED' && (
+    <Button icon={Wallet} onClick={onPay}>{t('I have paid')}</Button>
+  );
+
+  switch (o.status) {
+    case 'NEW':
+      title = t('We have your order');
+      body = <>{t('Our sales team is checking it and choosing how it will reach you.')}{' '}{owes && !declared && t('You can pay now to save time.')}</>;
+      actions = payBtn;
+      break;
+    case 'AWAITING_PAYMENT':
+      icon = Wallet;
+      tone = 'bg-amber-50';
+      title = declared ? t('Payment received, being confirmed') : t('Please pay {amount}', { amount: formatMoney(o.outstanding) });
+      body = declared ? (
+        t('Our finance team is checking your payment. Your order goes to our store as soon as it is confirmed.')
+      ) : (
+        <>{way ? t('Your order is accepted and will come by {way}.', { way: way.label }) : t('Your order is accepted.')}{' '}{t('Pay with {method}, then tap “I have paid” and enter the transaction reference.', { method: t(o.paymentMethod.name) })}{o.paymentMethod.instructions && <span className="mt-2 block rounded-lg bg-white/70 p-2.5 whitespace-pre-line text-ink-700">{o.paymentMethod.instructions}</span>}
+        </>
+      );
+      actions = payBtn;
+      break;
+    case 'READY_AT_STORE':
+      icon = Store;
+      tone = 'bg-sky-50';
+      title = t('Paid. Your gas is ready at our store');
+      body = way ? t('It leaves with the next {way} trip. We will send you the driver’s name and number when it does.', { way: way.label }) : t('It leaves with the next trip. We will send you the driver’s name and number when it does.');
+      break;
+    case 'ON_THE_WAY':
+      icon = Truck;
+      tone = 'bg-emerald-50';
+      title = t('Your gas is on the way');
+      body = o.handover ? (
+        <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span>
+            <span className="block text-xs text-ink-500">{t('Driver')}</span>
+            <b className="text-[15px] text-ink-900">{o.handover.driverName}</b>
+            {o.handover.vehiclePlate && <span className="text-ink-600"> · {o.handover.vehiclePlate}</span>}
+          </span>
+          <a href={`tel:${o.handover.driverPhone}`} className="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-brand shadow-sm ring-1 ring-ink-200">
+            <Phone className="size-4" />{' '}{t('Call {phone}', { phone: o.handover.driverPhone })}
+          </a>
+        </span>
+      ) : (
+        'A driver has picked it up from our store.'
+      );
+      actions = (
+        <>
+          <Button icon={CheckCircle2} onClick={() => setConfirming(true)}>{t('I received my gas')}</Button>
+          <Button variant="ghost" icon={TriangleAlert} className="text-red-600 hover:bg-red-50" onClick={onReport}>{t('Report a problem')}</Button>
+        </>
+      );
+      break;
+    case 'DELIVERED':
+      icon = CheckCircle2;
+      tone = 'bg-emerald-50';
+      title = t('Received. Thank you!');
+      body = <>{o.deliveredAt ? t('You confirmed this delivery on {date}.', { date: fmtDateTime(o.deliveredAt) }) : t('You confirmed this delivery.')}{canReportAfter && ` ${t('Something not right? You can still tell us within {n} days.', { n: PROBLEM_REPORT_DAYS })}`}</>;
+      actions = canReportAfter && (
+        <Button variant="ghost" size="sm" icon={TriangleAlert} className="text-red-600 hover:bg-red-50" onClick={onReport}>{t('Report a problem')}</Button>
+      );
+      break;
+    case 'PROBLEM_REPORTED':
+      icon = TriangleAlert;
+      tone = 'bg-red-50';
+      title = t('We are looking into your report');
+      body = (
+        <>{company.phone ? t('Our sales team has your report and will contact you, or call us on {phone}.', { phone: company.phone }) : t('Our sales team has your report and will contact you.')}
+          {openProblem && (
+            <span className="mt-2 block rounded-lg bg-white/70 p-2.5 text-ink-700">
+              <b>{t(PROBLEM_CATEGORY_LABELS[openProblem.category as keyof typeof PROBLEM_CATEGORY_LABELS])}</b>: {openProblem.description}
+            </span>
+          )}
+        </>
+      );
+      break;
+    case 'RESOLVED':
+      icon = CheckCircle2;
+      tone = 'bg-emerald-50';
+      title = t('Your problem was resolved');
+      body = lastResolved?.resolution;
+      break;
+    default:
+      return null;
+  }
+  const Icon = icon;
+  return (
+    <div className={cx('rounded-xl p-4 sm:p-5', tone)}>
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-brand shadow-sm">
+          <Icon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-bold tracking-tight text-ink-900">{title}</p>
+          {body && <div className="mt-1 text-sm text-ink-700">{body}</div>}
+          {actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={t('Did your gas arrive as ordered?')}
+        description={t('Confirm only once you have the cylinders. If anything is missing, damaged or leaking, report a problem instead.')}
+        confirmLabel={t('Yes, I received it')}
+        loading={received.isPending}
+        onConfirm={() => received.mutate()}
+      />
+    </div>
+  );
+}
+
 export default function CustomerOrderDetail() {
   const { id } = useParams();
   const [sp] = useSearchParams();
-  const qc = useQueryClient();
+  const refresh = useRefreshAll();
   const toast = useToast();
   const [pay, setPay] = useState(false);
   const [cancel, setCancel] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const { company } = useConfig();
   const q = useQuery({ queryKey: ['customer-order', id], queryFn: () => api.get(`/customer/orders/${id}`), refetchInterval: 60_000 });
+  const markSent = () => void api.post(`/customer/orders/${id}/whatsapp`).then(() => q.refetch()).catch(() => undefined);
   const cancelM = useMutation({
     mutationFn: (reason: string) => api.post(`/customer/orders/${id}/cancel`, { reason }),
     onSuccess: () => {
-      toast.success(t('orders.cancelled'));
+      toast.success(t('Order cancelled'));
       setCancel(false);
-      qc.invalidateQueries({ queryKey: ['customer-order', id] });
+      refresh();
     },
     onError: toast.error,
   });
-  const { user } = useAuth();
-  const { company } = useConfig();
-  const confirmDeliveryM = useMutation({
-    mutationFn: () => api.post(`/customer/orders/${id}/confirm-delivery`),
-    onSuccess: () => {
-      toast.success(t('orders.receiptConfirmed'));
-      qc.invalidateQueries({ queryKey: ['customer-order', id] });
-    },
-    onError: toast.error,
-  });
-  const markSent = () => {
-    void api.post(`/customer/orders/${id}/whatsapp`).then(() => qc.invalidateQueries({ queryKey: ['customer-order', id] })).catch(() => undefined);
-  };
   if (q.isLoading) return <LoadingBlock rows={8} />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const o = q.data.order;
-  const canCancel = ['PENDING', 'UNDER_REVIEW'].includes(o.status);
-  const canPay = !o.paymentMethod.payOnDelivery && Number(o.outstanding) > 0 && !['CANCELLED', 'REJECTED'].includes(o.status) && o.paymentStatus !== 'PENDING_VERIFICATION';
+  const canCancel = o.status === 'NEW';
+  const canPay = Number(o.outstanding) > 0 && o.status !== 'CANCELLED';
 
   return (
     <div className="space-y-5">
       <PageHeader
         back={
           <Link to="/app/orders" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800">
-            <ArrowLeft className="size-4" /> {t('nav.myOrders')}
-          </Link>
+            <ArrowLeft className="size-4" />{' '}{t('My orders')}</Link>
         }
-        title={<span className="flex flex-wrap items-center gap-2">{t('orders.orderN', { n: o.orderNumber })} <OrderStatusBadge status={o.status} /></span>}
-        subtitle={t('orders.placedOn', { date: fmtDateTime(o.createdAt) })}
+        title={<span className="flex flex-wrap items-center gap-2">{t('Order')}{' '}{o.orderNumber} <OrderStatusBadge status={o.status} customer /></span>}
+        subtitle={t('Placed {date}', { date: fmtDateTime(o.createdAt) })}
         actions={
           <>
             <Button variant="secondary" icon={Download} onClick={() => download(`/customer/orders/${o.id}/invoice`, `${o.orderNumber}.pdf`).catch(toast.error)}>
-              {o.paymentStatus === 'PAID' ? t('orders.receipt') : t('orders.invoice')}
+              {o.paymentStatus === 'PAID' ? t('Receipt') : t('Invoice')}
             </Button>
-            {canPay && (
-              <Button icon={Wallet} onClick={() => setPay(true)}>
-                {t('orders.submitPayment')}
-              </Button>
-            )}
             {canCancel && (
-              <Button variant="ghost" className="text-red-600" onClick={() => setCancel(true)}>
-                {t('orders.cancelOrder')}
-              </Button>
+              <Button variant="ghost" className="text-red-600" onClick={() => setCancel(true)}>{t('Cancel order')}</Button>
             )}
           </>
         }
       />
 
       {sp.get('placed') && (
-        <Alert tone="success" title={t('orders.thankYou', { n: o.orderNumber })}>
-          {t('orders.thankYouBody')}
-          {!o.paymentMethod.payOnDelivery && ` ${t('orders.thankYouPay')}`}
-        </Alert>
+        <Alert tone="success" title={t('Thank you! Your order number is {order}.', { order: o.orderNumber })}>{t('We will send you a message at each step: when sales accepts it, when payment is confirmed, and when it leaves with a driver.')}</Alert>
       )}
 
-      {!['CANCELLED', 'REJECTED'].includes(o.status) && company.whatsapp && (
-        <Card className={o.whatsappSentAt ? 'p-4' : 'border-[#25D366] p-5 ring-1 ring-[#25D366]/40'}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#25D366]/15 text-[#128C4A]">
-                <MessageCircle className="size-5" />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-ink-900">{o.whatsappSentAt ? t('orders.whatsappSentTitle') : t('orders.whatsappSendTitle')}</p>
-                <p className="mt-0.5 text-sm text-ink-600">{o.whatsappSentAt ? t('orders.whatsappSentBody', { date: fmtDateTime(o.whatsappSentAt) }) : t('orders.whatsappSendBody')}</p>
-              </div>
-            </div>
-            <WhatsAppButton
-              phone={company.whatsapp}
-              message={orderWhatsAppMessage(o, user?.customer?.displayName ?? user?.fullName)}
-              label={o.whatsappSentAt ? t('orders.whatsappOpenAgain') : t('orders.whatsappSend')}
-              variant={o.whatsappSentAt ? 'outline' : 'solid'}
-              size={o.whatsappSentAt ? 'md' : 'lg'}
-              onClick={markSent}
-              className="shrink-0"
-            />
+      {['NEW', 'AWAITING_PAYMENT'].includes(o.status) && whatsappLink(company.whatsapp || company.phone) && (
+        <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm">
+            <p className="font-semibold text-ink-900">{o.whatsappSentAt ? t('You sent this order to us on WhatsApp on {date}.', { date: fmtDateTime(o.whatsappSentAt) }) : t('Want a quicker answer? Send this order to us on WhatsApp.')}</p>
+            <p className="text-ink-600">{t('WhatsApp opens with the order details written for you. Just press send.')}</p>
           </div>
+          <WhatsAppButton
+            href={whatsappLink(company.whatsapp || company.phone, orderWhatsAppMessage(o, o.customer?.displayName))}
+            label={o.whatsappSentAt ? t('Send again on WhatsApp') : t('Send on WhatsApp')}
+            onClick={markSent}
+          />
         </Card>
       )}
 
-      {o.status === 'DELIVERED' && !o.customerConfirmedDeliveryAt && (
-        <Alert tone="info" title={t('orders.confirmReceiptTitle')}>
-          <p>{t('orders.confirmReceiptBody')}</p>
-          <Button size="sm" className="mt-2" icon={CheckCircle2} loading={confirmDeliveryM.isPending} onClick={() => confirmDeliveryM.mutate()}>
-            {t('orders.confirmReceipt')}
-          </Button>
-        </Alert>
-      )}
-
-      <Card className="p-5">
+      <Card className="space-y-5 p-4 sm:p-5">
         <OrderProgress status={o.status} />
-        {o.status === 'REJECTED' && o.rejectionReason && <p className="mt-3 text-sm text-ink-600">{t('orders.reason', { reason: o.rejectionReason })}</p>}
-        {o.status === 'CANCELLED' && o.cancellationReason && <p className="mt-3 text-sm text-ink-600">{t('orders.reason', { reason: o.cancellationReason })}</p>}
+        {o.status === 'CANCELLED' && (o.cancellationReason || o.rejectionReason) && <p className="text-sm text-ink-600">{t('Reason: {value}', { value: o.cancellationReason ?? o.rejectionReason })}</p>}
+        <NowPanel o={o} onPay={() => setPay(true)} onReport={() => setReporting(true)} />
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
+        <div className="min-w-0 space-y-5 lg:col-span-2">
           <Card>
-            <CardHeader title={t('orders.items')} />
+            <CardHeader title={t('Items')} />
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-ink-50 text-xs text-ink-500">
                   <tr>
-                    <th className="px-4 py-2 text-left font-medium">{t('orders.product')}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t('orders.qty')}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t('orders.unitPrice')}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t('orders.weight')}</th>
-                    <th className="px-4 py-2 text-right font-medium">{t('orders.amount')}</th>
+                    <th className="px-4 py-2 text-left font-medium">{t('Product')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('Qty')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('Unit price')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('Weight')}</th>
+                    <th className="px-4 py-2 text-right font-medium">{t('Amount')}</th>
                   </tr>
                 </thead>
                 <tbody className="tabular">
@@ -210,33 +306,33 @@ export default function CustomerOrderDetail() {
             </div>
             <dl className="tabular space-y-1.5 border-t border-ink-100 px-4 py-3 text-sm">
               {[
-                [t('orders.totalCylinders'), o.totalQuantity],
-                [t('orders.totalWeight'), formatWeight(o.totalWeightKg)],
-                [t('orders.subtotal'), formatMoney(o.subtotal)],
-                [t('orders.deliveryFee'), formatMoney(o.deliveryFee)],
+                ['Total cylinders', o.totalQuantity],
+                ['Total weight', formatWeight(o.totalWeightKg)],
+                ['Subtotal', formatMoney(o.subtotal)],
+                ['Delivery fee', formatMoney(o.deliveryFee)],
               ].map(([k, v]) => (
                 <div key={k as string} className="flex justify-between text-ink-600">
-                  <dt>{k}</dt>
+                  <dt>{t(k as string)}</dt>
                   <dd>{v}</dd>
                 </div>
               ))}
               <div className="flex justify-between pt-1 text-base font-semibold">
-                <dt>{t('orders.total')}</dt>
+                <dt>{t('Total')}</dt>
                 <dd>{formatMoney(o.total)}</dd>
               </div>
               <div className="flex justify-between text-emerald-700">
-                <dt>{t('orders.paidVerified')}</dt>
+                <dt>{t('Paid (confirmed)')}</dt>
                 <dd>{formatMoney(o.amountPaid)}</dd>
               </div>
               <div className="flex justify-between font-medium">
-                <dt>{t('orders.balance')}</dt>
+                <dt>{t('Balance')}</dt>
                 <dd>{formatMoney(o.outstanding)}</dd>
               </div>
             </dl>
           </Card>
 
           <Card>
-            <CardHeader title={t('orders.payments')} subtitle={<span className="inline-flex items-center gap-2">{o.paymentMethod.name} · <PaymentStatusBadge status={o.paymentStatus} /></span>} icon={Wallet} />
+            <CardHeader title={t('Payments')} subtitle={<span className="inline-flex items-center gap-2">{t(o.paymentMethod.name)} · <PaymentStatusBadge status={o.paymentStatus} /></span>} icon={Wallet} />
             {o.payments.length ? (
               <ul className="divide-y divide-ink-100">
                 {o.payments.map((p: any) => (
@@ -244,8 +340,8 @@ export default function CustomerOrderDetail() {
                     <div>
                       <p className="tabular font-medium">{formatMoney(p.amount)}</p>
                       <p className="text-xs text-ink-500">
-                        {p.reference} · {p.method}
-                        {p.providerReference && ` · ${t('orders.ref', { ref: p.providerReference })}`} · {fmtDateTime(p.paidAt)}
+                        {p.reference} · {t(p.method)}
+                        {p.providerReference && ` · ${t('ref {ref}', { ref: p.providerReference })}`} · {fmtDateTime(p.paidAt)}
                       </p>
                       {p.failureReason && <p className="text-xs text-red-600">{p.failureReason}</p>}
                     </div>
@@ -254,22 +350,23 @@ export default function CustomerOrderDetail() {
                 ))}
               </ul>
             ) : (
-              <p className="px-4 py-5 text-sm text-ink-500">{o.paymentMethod.payOnDelivery ? t('orders.payOnDelivery') : t('dashboard.noPayments')}</p>
+              <p className="px-4 py-5 text-sm text-ink-500">{t('No payments yet.')}</p>
             )}
           </Card>
 
           <Card>
-            <CardHeader title={t('history.title')} subtitle={t('history.subtitle')} />
+            <CardHeader title={t('Order history')} />
             <ol className="space-y-3 px-4 py-4">
               {[...o.statusHistory].reverse().map((h: any) => (
                 <li key={h.id} className="flex gap-3 text-sm">
-                  <span className={`mt-1.5 size-2 shrink-0 rounded-full ${h.field === 'WHATSAPP' ? 'bg-[#25D366]' : h.field === 'PAYMENT' ? 'bg-emerald-500' : h.field === 'CUSTOMER' ? 'bg-accent' : 'bg-brand'}`} />
+                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" />
                   <div>
-                    <p className="font-medium">{historyLabel(h)}</p>
-                    <p className="text-xs text-ink-500">
-                      {fmtDateTime(h.createdAt)}
-                      {['WHATSAPP', 'CUSTOMER'].includes(h.field) ? ` · ${t('history.byYou')}` : ''}
+                    <p className="font-medium">
+                      {h.field === 'PAYMENT'
+                        ? t('Payment: {status}', { status: t(PAYMENT_STATUS_LABELS[h.toValue as keyof typeof PAYMENT_STATUS_LABELS] ?? h.toValue) })
+                        : t(CUSTOMER_STATUS_LABELS[h.toValue as keyof typeof CUSTOMER_STATUS_LABELS]) ?? h.toValue}
                     </p>
+                    <p className="text-xs text-ink-500">{fmtDateTime(h.createdAt)}</p>
                   </div>
                 </li>
               ))}
@@ -277,64 +374,54 @@ export default function CustomerOrderDetail() {
           </Card>
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card>
-            <CardHeader title={t('orders.delivery')} icon={MapPin} />
+            <CardHeader title={t('Delivery')} icon={MapPin} />
             <div className="space-y-3 p-4 text-sm">
               <p className="font-medium">{o.deliveryAddressLine}</p>
               {o.deliveryLandmark && <p className="text-ink-600">{o.deliveryLandmark}</p>}
-              <p className="text-ink-600">{o.preferredDate ? `${fmtDate(o.preferredDate)} · ${fmtWindow(o.preferredWindowStart, o.preferredWindowEnd)}` : t('orders.deliveryEarliest')}</p>
+              <p className="text-ink-600">{o.preferredDate ? `${fmtDate(o.preferredDate)} · ${fmtWindow(o.preferredWindowStart, o.preferredWindowEnd)}` : t('Earliest available delivery')}</p>
               {o.deliveryInstructions && <p className="rounded-lg bg-ink-50 p-2 text-xs text-ink-600">“{o.deliveryInstructions}”</p>}
             </div>
-            <MapView markers={[{ id: 'd', lat: Number(o.latitude), lng: Number(o.longitude), color: '#e8591a' }]} className="h-48 border-t border-ink-100" />
+            <MapView markers={[{ id: 'd', lat: Number(o.latitude), lng: Number(o.longitude), color: '#e2231a' }]} className="h-48 border-t border-ink-100" />
           </Card>
 
-          {o.delivery && (
+          {o.problems.length > 0 && (
             <Card>
-              <CardHeader title={t('orders.yourDelivery')} icon={Truck} actions={<DeliveryStatusBadge status={o.delivery.status} />} />
-              <div className="p-4">
-                <DL
-                  cols={1}
-                  items={[
-                    [t('orders.scheduled'), `${fmtDate(o.delivery.plannedDate)}${o.delivery.plannedArrival ? ` · ${t('orders.estArrival', { time: o.delivery.plannedArrival })}` : ''}`],
-                    [t('orders.driver'), o.delivery.driver?.name ?? t('orders.toBeAssigned')],
-                    [t('orders.truck'), o.delivery.truck?.registrationNumber],
-                  ]}
-                />
-                {o.delivery.driver?.phone && (
-                  <a href={`tel:${o.delivery.driver.phone}`} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand">
-                    <Phone className="size-4" /> {t('orders.callDriver')}
-                  </a>
-                )}
-                <p className="mt-3 text-xs text-ink-500">{t('orders.arrivalEstimate')}</p>
-              </div>
-            </Card>
-          )}
-
-          {o.proofOfDelivery && (
-            <Card>
-              <CardHeader title={o.proofOfDelivery.status === 'DELIVERED' ? t('orders.proofOfDelivery') : t('orders.deliveryAttempt')} icon={CheckCircle2} />
-              <div className="space-y-2 p-4 text-sm">
-                <p>{fmtDateTime(o.proofOfDelivery.completedAt)}</p>
-                {o.proofOfDelivery.recipientName && <p>{t('orders.receivedBy', { name: o.proofOfDelivery.recipientName })}</p>}
-                {o.proofOfDelivery.failureReason && <p className="text-red-700">{failureReasonLabel(o.proofOfDelivery.failureReason)}</p>}
-                {o.proofOfDelivery.signaturePath && <img src={o.proofOfDelivery.signaturePath} alt={t('orders.signature')} className="h-20 rounded border border-ink-200 bg-white" />}
-              </div>
+              <CardHeader title={t('Your reports')} icon={TriangleAlert} />
+              <ul className="divide-y divide-ink-100 text-sm">
+                {o.problems.map((p: any) => (
+                  <li key={p.id} className="space-y-1 px-4 py-3">
+                    <p className="font-semibold">{t(PROBLEM_CATEGORY_LABELS[p.category as keyof typeof PROBLEM_CATEGORY_LABELS])}</p>
+                    <p className="text-ink-600">{p.description}</p>
+                    <p className="text-xs text-ink-500">{fmtDateTime(p.createdAt)}</p>
+                    {p.resolution ? (
+                      <p className="rounded-md bg-emerald-50 px-2.5 py-1.5 text-emerald-900">
+                        {p.outcome === 'REDELIVER' ? t('We are delivering again: ') : t('Resolved: ')}
+                        {p.resolution}
+                      </p>
+                    ) : (
+                      <p className="text-xs font-medium text-amber-700">{t('Our sales team is following this up.')}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
         </div>
       </div>
 
       {canPay && <PaymentModal order={o} open={pay} onClose={() => setPay(false)} />}
+      {reporting && <ReportProblemModal order={o} open onClose={() => setReporting(false)} />}
       <ConfirmDialog
         open={cancel}
         onClose={() => setCancel(false)}
-        title={t('orders.cancelTitle')}
-        description={t('orders.cancelBody')}
-        reasonLabel={t('orders.cancelReason')}
+        title={t('Cancel this order?')}
+        description={t('You can cancel until our sales team accepts the order.')}
+        reasonLabel={t('Why are you cancelling?')}
         reasonRequired
         tone="danger"
-        confirmLabel={t('orders.cancelOrder')}
+        confirmLabel={t('Cancel order')}
         loading={cancelM.isPending}
         onConfirm={(r) => cancelM.mutate(r)}
       />

@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Permission, RoleCode } from '@jgo/shared';
 import { getDb } from '../db/client';
-import { customers, drivers, permissions, rolePermissions, roles, sessions, users } from '../db/schema';
+import { customers, permissions, rolePermissions, roles, sessions, users } from '../db/schema';
 import { forbidden, unauthorized } from '../lib/errors';
 import { sha256 } from '../lib/crypto';
 import { config } from '../config';
@@ -24,7 +24,6 @@ export interface AuthContext {
   };
   permissions: Set<Permission>;
   customerId: number | null;
-  driverId: number | null;
   ip: string | null;
 }
 
@@ -85,13 +84,9 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   }
 
   let customerId: number | null = null;
-  let driverId: number | null = null;
   if (row.role.code === 'CUSTOMER') {
     const [c] = await db.select({ id: customers.id }).from(customers).where(eq(customers.userId, row.user.id));
     customerId = c?.id ?? null;
-  } else if (row.role.code === 'DRIVER') {
-    const [d] = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.userId, row.user.id));
-    driverId = d?.id ?? null;
   }
 
   req.auth = {
@@ -109,7 +104,6 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     },
     permissions: await loadRolePermissions(row.role.id),
     customerId,
-    driverId,
     ip: req.ip ?? null,
   };
   next();
@@ -141,12 +135,6 @@ export function requireAnyPermission(...perms: Permission[]) {
 export function requireCustomer(req: Request, _res: Response, next: NextFunction) {
   if (!req.auth) throw unauthorized();
   if (req.auth.user.roleCode !== 'CUSTOMER' || !req.auth.customerId) throw forbidden('This area is for customer accounts.');
-  next();
-}
-
-export function requireDriver(req: Request, _res: Response, next: NextFunction) {
-  if (!req.auth) throw unauthorized();
-  if (!req.auth.driverId || !req.auth.permissions.has('deliveries.execute')) throw forbidden('This area is for drivers.');
   next();
 }
 

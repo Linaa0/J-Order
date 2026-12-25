@@ -6,7 +6,7 @@ import { api, qs } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { NotificationRow } from '../components/NotificationBell';
 import { Button, Card, EmptyState, ErrorState, LoadingBlock, PageHeader, Pagination, Segmented, cx } from '../components/ui';
-import { t } from '../i18n';
+import { t } from '../lib/i18n';
 
 const dot = { info: 'bg-sky-500', success: 'bg-emerald-500', warning: 'bg-amber-500', error: 'bg-red-500' };
 
@@ -31,9 +31,9 @@ export default function Notifications() {
   };
   return (
     <div className="max-w-3xl">
-      <PageHeader title={t('notifications.title')} subtitle={q.data ? t('notifications.unreadCount', { n: q.data.unread }) : undefined} actions={<Button variant="secondary" icon={CheckCheck} onClick={() => readAll.mutate()}>{t('notifications.markAllRead')}</Button>} />
+      <PageHeader title={t('Notifications')} subtitle={q.data ? t('{n} unread', { n: q.data.unread }) : undefined} actions={<Button variant="secondary" icon={CheckCheck} onClick={() => readAll.mutate()}>{t('Mark all read')}</Button>} />
       <div className="mb-3">
-        <Segmented value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[{ value: 'all', label: t('notifications.all') }, { value: 'unread', label: t('notifications.unread') }]} />
+        <Segmented value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[{ value: 'all', label: t('All') }, { value: 'unread', label: t('Unread') }]} />
       </div>
       <Card>
         {q.isLoading ? (
@@ -41,7 +41,7 @@ export default function Notifications() {
         ) : q.error ? (
           <ErrorState error={q.error} />
         ) : !q.data?.rows.length ? (
-          <EmptyState icon={Bell} title={t('notifications.emptyTitle')} description={t('notifications.emptyBody')} />
+          <EmptyState icon={Bell} title={t('No notifications')} description={t('Updates about orders, payments and deliveries appear here.')} />
         ) : (
           <ul className="divide-y divide-ink-100">
             {q.data.rows.map((n) => (

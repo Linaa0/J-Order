@@ -19,15 +19,43 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1797293407515,
-      "tag": "0002_vercel_phone_login_whatsapp",
+      "when": 1798100221571,
+      "tag": "0002_remove_fleet_and_dispatch",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "7",
-      "when": 1797313835647,
-      "tag": "0003_phone_verification",
+      "when": 1798100256544,
+      "tag": "0003_handovers_and_problems",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798100319672,
+      "tag": "0004_redelivery_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798104113899,
+      "tag": "0005_planned_trips",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798105979580,
+      "tag": "0006_user_language",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798148429449,
+      "tag": "0007_vercel_phone_codes_whatsapp",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { isLanguage, type Language, type NotificationChannel, type NotificationEvent, type Permission } from '@jgo/shared';
-import { TRANSLATED_TEMPLATES } from './notificationTranslations';
+import type { NotificationChannel, NotificationEvent, Permission } from '@jgo/shared';
 import type { Executor } from '../db/client';
 import {
   notificationTemplates,
@@ -12,31 +11,30 @@ import {
 } from '../db/schema';
 import { config } from '../config';
 import { smsConfigured } from './messaging';
+import { PROBLEM_CATEGORY_TEXTS, TRANSLATED_TEMPLATES, type MessageLang } from './notificationTexts';
+import type { ProblemCategory } from '@jgo/shared';
+
+type Lang = 'en' | MessageLang;
 
 type Severity = 'info' | 'success' | 'warning' | 'error';
 
 export const DEFAULT_TEMPLATES: Record<NotificationEvent, { title: string; body: string; severity: Severity }> = {
-  ORDER_RECEIVED: { title: 'Order {{orderNumber}} received', body: 'Thank you! We have received your order {{orderNumber}} for {{total}}. Our team will review it shortly.', severity: 'info' },
-  ORDER_APPROVED: { title: 'Order {{orderNumber}} approved', body: 'Your order {{orderNumber}} has been approved and is being prepared.', severity: 'success' },
-  ORDER_REJECTED: { title: 'Order {{orderNumber}} could not be accepted', body: 'Unfortunately your order {{orderNumber}} was not accepted. Reason: {{reason}}', severity: 'error' },
+  ORDER_RECEIVED: { title: 'Order {{orderNumber}} received', body: 'Thank you! We have received your order {{orderNumber}} for {{total}}. Our sales team will check it shortly.', severity: 'info' },
+  ORDER_ACCEPTED: { title: 'Order {{orderNumber}} accepted', body: 'Our sales team accepted your order {{orderNumber}}. Amount still to pay: {{outstanding}}. Your gas leaves the store once payment is confirmed.', severity: 'success' },
   ORDER_CANCELLED: { title: 'Order {{orderNumber}} cancelled', body: 'Order {{orderNumber}} has been cancelled. Reason: {{reason}}', severity: 'warning' },
-  PAYMENT_PENDING: { title: 'Payment pending for {{orderNumber}}', body: 'Your order {{orderNumber}} has an outstanding balance of {{outstanding}}.', severity: 'warning' },
   PAYMENT_CONFIRMED: { title: 'Payment confirmed', body: 'We have confirmed your payment of {{amount}} for order {{orderNumber}}. Balance: {{outstanding}}.', severity: 'success' },
-  PAYMENT_FAILED: { title: 'Payment could not be verified', body: 'Payment {{paymentReference}} for order {{orderNumber}} could not be verified. Reason: {{reason}}', severity: 'error' },
-  PREPARATION_STARTED: { title: 'Order {{orderNumber}} in preparation', body: 'We have started preparing your order {{orderNumber}}.', severity: 'info' },
-  DELIVERY_SCHEDULED: { title: 'Delivery scheduled', body: 'Order {{orderNumber}} is scheduled for delivery on {{date}} (estimated arrival {{eta}}).', severity: 'info' },
-  DRIVER_ASSIGNED: { title: 'Driver assigned', body: '{{driverName}} will deliver your order {{orderNumber}} in truck {{truck}}.', severity: 'info' },
-  DELIVERY_STARTED: { title: 'Your order is on the way', body: 'Order {{orderNumber}} is out for delivery with {{driverName}}.', severity: 'info' },
-  DELIVERY_COMPLETED: { title: 'Order {{orderNumber}} delivered', body: 'Your order {{orderNumber}} was delivered. Thank you for choosing Jibu Gas One!', severity: 'success' },
-  DELIVERY_FAILED: { title: 'Delivery unsuccessful', body: 'We could not deliver order {{orderNumber}} ({{reason}}). Our team will contact you to reschedule.', severity: 'error' },
-  STAFF_NEW_ORDER: { title: 'New order {{orderNumber}}', body: '{{customerName}} placed an order for {{total}} ({{weight}}). It requires review.', severity: 'info' },
-  STAFF_PAYMENT_SUBMITTED: { title: 'Payment to verify', body: '{{customerName}} submitted {{amount}} for order {{orderNumber}} (ref {{providerReference}}).', severity: 'info' },
-  STAFF_READY_FOR_DISPATCH: { title: 'Order ready for dispatch', body: 'Order {{orderNumber}} ({{weight}}) is ready to be planned for delivery.', severity: 'info' },
+  PAYMENT_FAILED: { title: 'Payment could not be confirmed', body: 'Payment {{paymentReference}} for order {{orderNumber}} could not be confirmed. Reason: {{reason}}', severity: 'error' },
+  ORDER_READY: { title: 'Payment confirmed for {{orderNumber}}', body: 'Your payment is confirmed. Order {{orderNumber}} is at our store and will be handed to a driver soon.', severity: 'info' },
+  ORDER_ON_THE_WAY: { title: 'Your gas is on the way', body: 'Order {{orderNumber}} is on the way with {{driverName}} ({{driverPhone}}). When it arrives, confirm you received it or tell us if something is wrong.', severity: 'info' },
+  ORDER_DELIVERED: { title: 'Order {{orderNumber}} received', body: 'Order {{orderNumber}} is marked as received. Thank you for choosing Jibu Gas One!', severity: 'success' },
+  PROBLEM_RESOLVED: { title: 'Your problem with {{orderNumber}} is resolved', body: 'Our sales team closed the problem you reported on order {{orderNumber}}: {{resolution}}', severity: 'success' },
+  ORDER_REDELIVERY: { title: 'We will deliver {{orderNumber}} again', body: 'About the problem you reported: {{resolution}}. Your order is back at our store and will be sent again.', severity: 'info' },
+  STAFF_NEW_ORDER: { title: 'New order {{orderNumber}}', body: '{{customerName}} placed an order for {{total}} ({{weight}}). Accept it and choose the delivery way.', severity: 'info' },
+  STAFF_PAYMENT_TO_CHECK: { title: 'Payment to check: {{orderNumber}}', body: 'Order {{orderNumber}} is waiting for payment confirmation: {{total}}.', severity: 'info' },
+  STAFF_READY_FOR_HANDOVER: { title: 'Trip {{orderNumber}} is ready', body: 'Every order on trip {{orderNumber}} ({{weight}}, {{way}}) is paid. Record the driver and hand it over.', severity: 'info' },
+  STAFF_ORDER_TO_PLAN: { title: 'Put {{orderNumber}} on a trip', body: 'Order {{orderNumber}} ({{weight}}, {{way}}) needs to be planned on a trip again.', severity: 'warning' },
+  STAFF_PROBLEM_REPORTED: { title: 'Problem reported: {{orderNumber}}', body: '{{customerName}} reported "{{category}}": {{description}}', severity: 'warning' },
   STAFF_LOW_STOCK: { title: 'Low stock: {{productName}}', body: 'Available stock for {{productName}} is {{available}} (threshold {{threshold}}).', severity: 'warning' },
-  STAFF_TRUCK_UNAVAILABLE: { title: 'Truck {{truck}} unavailable', body: 'Truck {{truck}} is now {{status}}.', severity: 'warning' },
-  STAFF_DELIVERY_FAILED: { title: 'Delivery failed: {{orderNumber}}', body: 'Stop for {{customerName}} on {{deliveryReference}} failed: {{reason}}.', severity: 'error' },
-  STAFF_DELIVERY_ISSUE: { title: 'Issue reported on {{deliveryReference}}', body: '{{driverName}} reported a {{category}} issue: {{description}}', severity: 'warning' },
-  DRIVER_TRIP_ASSIGNED: { title: 'New trip {{deliveryReference}}', body: 'You have been assigned trip {{deliveryReference}} on {{date}} with {{stops}} stop(s), truck {{truck}}.', severity: 'info' },
 };
 
 export function renderTemplate(text: string, vars: Record<string, unknown>): string {
@@ -46,18 +44,38 @@ export function renderTemplate(text: string, vars: Record<string, unknown>): str
   });
 }
 
-async function loadTemplate(tx: Executor, event: NotificationEvent, channel: NotificationChannel, language: string = 'en') {
+/**
+ * The wording for an event in a language. An administrator's edited template
+ * is used for English (and a template they switch off is off for everyone);
+ * the other languages use the built-in translations.
+ */
+async function loadTemplate(tx: Executor, event: NotificationEvent, channel: NotificationChannel, lang: Lang = 'en') {
   const [row] = await tx
     .select()
     .from(notificationTemplates)
     .where(and(eq(notificationTemplates.event, event), eq(notificationTemplates.channel, channel)));
-  if (row) return row.active ? row : null;
+  if (row && !row.active) return null;
+  if (lang !== 'en') {
+    // Outbound channels only send when an administrator has set them up for this event.
+    if (!row && channel !== 'IN_APP' && channel !== 'EMAIL') return null;
+    return TRANSLATED_TEMPLATES[lang][event];
+  }
+  if (row) return row;
   // E-mail uses the in-app wording unless an administrator wrote a dedicated template.
   if (channel !== 'IN_APP' && channel !== 'EMAIL') return null;
-  // No custom template: use the default wording in the recipient's language.
-  const translated = language !== 'en' && isLanguage(language) ? TRANSLATED_TEMPLATES[language as Exclude<Language, 'en'>][event] : null;
-  const d = translated ?? DEFAULT_TEMPLATES[event];
+  const d = DEFAULT_TEMPLATES[event];
   return { title: d.title, body: d.body };
+}
+
+/** Values shown in the message that themselves need translating. */
+function localVars(vars: Record<string, unknown>, lang: Lang) {
+  if (lang === 'en' || !vars.categoryCode) return vars;
+  return { ...vars, category: PROBLEM_CATEGORY_TEXTS[lang][vars.categoryCode as ProblemCategory] ?? vars.category };
+}
+
+async function languageOf(tx: Executor, userId: number): Promise<Lang> {
+  const [u] = await tx.select({ language: users.language }).from(users).where(eq(users.id, userId));
+  return (u?.language as Lang) ?? 'en';
 }
 
 interface NotifyOptions {
@@ -74,8 +92,9 @@ export async function notifyUser(
   vars: Record<string, unknown>,
   opts: NotifyOptions = {},
 ) {
-  const [u] = await tx.select({ language: users.preferredLanguage }).from(users).where(eq(users.id, userId));
-  const tpl = await loadTemplate(tx, event, 'IN_APP', u?.language);
+  const lang = await languageOf(tx, userId);
+  vars = localVars(vars, lang);
+  const tpl = await loadTemplate(tx, event, 'IN_APP', lang);
   if (tpl) {
     await tx.insert(notifications).values({
       userId,
@@ -86,7 +105,7 @@ export async function notifyUser(
       severity: DEFAULT_TEMPLATES[event].severity,
     });
   }
-  if (opts.contact) await queueOutbound(tx, event, vars, opts.contact);
+  if (opts.contact) await queueOutbound(tx, event, vars, opts.contact, lang);
 }
 
 /**
@@ -100,15 +119,17 @@ async function queueOutbound(
   event: NotificationEvent,
   vars: Record<string, unknown>,
   contact: { phone?: string | null; email?: string | null },
+  lang: Lang = 'en',
 ) {
   const channels: { channel: NotificationChannel; recipient: string | null | undefined; configured: boolean }[] = [
     { channel: 'SMS', recipient: contact.phone, configured: smsConfigured() },
     { channel: 'EMAIL', recipient: contact.email, configured: config.EMAIL_PROVIDER !== 'none' && !!config.SMTP_URL },
-    { channel: 'WHATSAPP', recipient: contact.phone, configured: config.WHATSAPP_PROVIDER !== 'none' },
+    // WhatsApp messages are sent by staff with click-to-chat links, not by the server.
+    { channel: 'WHATSAPP', recipient: contact.phone, configured: false },
   ];
   for (const c of channels) {
     if (!c.recipient) continue;
-    const tpl = await loadTemplate(tx, event, c.channel);
+    const tpl = await loadTemplate(tx, event, c.channel, lang);
     if (!tpl) continue;
     await tx.insert(outboundMessages).values({
       channel: c.channel,
@@ -130,25 +151,22 @@ export async function notifyStaff(
   link?: string,
 ) {
   const recipients = await tx
-    .selectDistinct({ id: users.id, language: users.preferredLanguage })
+    .selectDistinct({ id: users.id, language: users.language })
     .from(users)
     .innerJoin(rolePermissions, eq(rolePermissions.roleId, users.roleId))
     .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(and(eq(permissions.code, permission), eq(users.status, 'ACTIVE')));
-  await insertForRecipients(tx, recipients, event, vars, link);
-}
-
-/** One in-app notification per recipient, each in that person's language. */
-async function insertForRecipients(tx: Executor, recipients: { id: number; language: string }[], event: NotificationEvent, vars: Record<string, unknown>, link?: string) {
   if (!recipients.length) return;
-  const byLang = new Map<string, number[]>();
-  for (const r of recipients) byLang.set(r.language, [...(byLang.get(r.language) ?? []), r.id]);
-  for (const [language, ids] of byLang) {
-    const tpl = await loadTemplate(tx, event, 'IN_APP', language);
+  // Each person gets the message in their own language.
+  for (const lang of [...new Set(recipients.map((r) => r.language as Lang))]) {
+    const tpl = await loadTemplate(tx, event, 'IN_APP', lang);
     if (!tpl) continue;
-    const title = renderTemplate(tpl.title, vars).slice(0, 200);
-    const body = renderTemplate(tpl.body, vars);
-    await tx.insert(notifications).values(ids.map((id) => ({ userId: id, event, title, body, link: link ?? null, severity: DEFAULT_TEMPLATES[event].severity })));
+    const v = localVars(vars, lang);
+    const title = renderTemplate(tpl.title, v).slice(0, 200);
+    const body = renderTemplate(tpl.body, v);
+    await tx.insert(notifications).values(
+      recipients.filter((r) => r.language === lang).map((r) => ({ userId: r.id, event, title, body, link: link ?? null, severity: DEFAULT_TEMPLATES[event].severity })),
+    );
   }
 }
 

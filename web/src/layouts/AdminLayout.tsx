@@ -7,29 +7,29 @@ import {
   ClipboardList,
   Cylinder,
   FileClock,
-  LayoutDashboard,
-  Map,
+  Headset,
+  Home,
   Menu,
-  Route,
+  Receipt,
   Search,
   Settings,
   ShieldCheck,
-  Truck,
-  UserCog,
+  Store,
   Users,
   Wallet,
-  Waypoints,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../lib/api';
 import type { Permission } from '@jgo/shared';
 import { useAuth } from '../lib/auth';
 import { Wordmark } from '../lib/branding';
 import { NotificationBell } from '../components/NotificationBell';
 import { UserMenu } from '../components/UserMenu';
+import { LanguagePicker } from '../components/LanguagePicker';
 import { cx } from '../components/ui';
-import { LanguageSwitcher } from '../components/Language';
-import { t } from '../i18n';
+import { t } from '../lib/i18n';
 
 interface NavItem {
   to: string;
@@ -37,52 +37,71 @@ interface NavItem {
   icon: LucideIcon;
   perm: Permission[];
   end?: boolean;
+  /** Which task count to show as a badge. */
+  count?: (c: TaskCounts) => number;
+}
+
+export interface TaskCounts {
+  sales: number;
+  finance: number;
+  /** Accepted orders not yet on a trip. */
+  toPlan: number;
+  /** Planned trips whose orders are all paid. */
+  store: number;
+  plannedTrips: number;
+  onTheWay: number;
+  problems: number;
+  paymentsToCheck: number;
+}
+
+/** Orders waiting at each step; refreshed every 30 seconds and after every action. */
+export function useTaskCounts() {
+  return useQuery({ queryKey: ['task-counts'], queryFn: () => api.get<TaskCounts>('/admin/task-counts'), refetchInterval: 30_000 });
 }
 
 const NAV: { section: string; items: NavItem[] }[] = [
   {
-    section: 'admin.nav.secOperations',
+    section: 'Daily work',
     items: [
-      { to: '/admin', label: 'admin.nav.overview', icon: LayoutDashboard, perm: ['reports.view'], end: true },
-      { to: '/admin/orders', label: 'admin.nav.orders', icon: ClipboardList, perm: ['orders.view'] },
-      { to: '/admin/dispatch', label: 'admin.nav.dispatchBoard', icon: Map, perm: ['dispatch.view'] },
-      { to: '/admin/groups', label: 'admin.nav.groupedDeliveries', icon: Waypoints, perm: ['dispatch.view'] },
-      { to: '/admin/deliveries', label: 'admin.nav.tripsRoutes', icon: Route, perm: ['dispatch.view'] },
+      { to: '/admin', label: t('Home'), icon: Home, perm: [], end: true },
+      { to: '/admin/sales', label: t('Sales desk'), icon: Headset, perm: ['orders.accept', 'orders.problems'], count: (c) => c.sales + c.toPlan + c.problems },
+      { to: '/admin/finance', label: t('Finance'), icon: Receipt, perm: ['payments.verify'], count: (c) => c.finance },
+      { to: '/admin/store', label: t('Store'), icon: Store, perm: ['store.handover'], count: (c) => c.store },
     ],
   },
   {
-    section: 'admin.nav.secResources',
+    section: 'Records',
     items: [
-      { to: '/admin/fleet', label: 'admin.nav.fleet', icon: Truck, perm: ['fleet.view', 'dispatch.view'] },
-      { to: '/admin/drivers', label: 'admin.nav.drivers', icon: UserCog, perm: ['drivers.view', 'dispatch.view'] },
-      { to: '/admin/customers', label: 'admin.nav.customers', icon: Users, perm: ['customers.view'] },
-      { to: '/admin/products', label: 'admin.nav.products', icon: Cylinder, perm: ['products.manage'] },
-      { to: '/admin/inventory', label: 'admin.nav.inventory', icon: Boxes, perm: ['inventory.view'] },
-      { to: '/admin/payments', label: 'admin.nav.payments', icon: Wallet, perm: ['payments.view'] },
+      { to: '/admin/orders', label: t('All orders'), icon: ClipboardList, perm: ['orders.view'] },
+      { to: '/admin/customers', label: t('Customers'), icon: Users, perm: ['customers.view'] },
+      { to: '/admin/payments', label: t('Payments'), icon: Wallet, perm: ['payments.view'] },
+      { to: '/admin/products', label: t('Products'), icon: Cylinder, perm: ['products.manage'] },
+      { to: '/admin/inventory', label: t('Stock'), icon: Boxes, perm: ['inventory.view'] },
     ],
   },
   {
-    section: 'admin.nav.secInsights',
+    section: 'Management',
     items: [
-      { to: '/admin/reports', label: 'admin.nav.reports', icon: BarChart3, perm: ['reports.view'] },
-      { to: '/admin/notifications', label: 'admin.nav.notifications', icon: Bell, perm: [] },
-      { to: '/admin/users', label: 'admin.nav.users', icon: ShieldCheck, perm: ['users.manage'] },
-      { to: '/admin/audit', label: 'admin.nav.audit', icon: FileClock, perm: ['audit.view'] },
-      { to: '/admin/settings', label: 'admin.nav.settings', icon: Settings, perm: ['settings.manage', 'branches.manage'] },
+      { to: '/admin/reports', label: t('Reports'), icon: BarChart3, perm: ['reports.view'] },
+      { to: '/admin/notifications', label: t('Notifications'), icon: Bell, perm: [] },
+      { to: '/admin/users', label: t('Users & roles'), icon: ShieldCheck, perm: ['users.manage'] },
+      { to: '/admin/audit', label: t('Audit log'), icon: FileClock, perm: ['audit.view'] },
+      { to: '/admin/settings', label: t('Settings'), icon: Settings, perm: ['settings.manage', 'branches.manage'] },
     ],
   },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can } = useAuth();
+  const counts = useTaskCounts().data;
   return (
-    <nav className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label={t('nav.main')}>
+    <nav className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label={t('Main')}>
       {NAV.map((s) => {
         const items = s.items.filter((i) => !i.perm.length || i.perm.some((p) => can(p)));
         if (!items.length) return null;
         return (
           <div key={s.section}>
-            <p className="px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-wider text-white/40 uppercase">{t(s.section)}</p>
+            <p className="px-2.5 pb-1.5 text-[11.5px] font-semibold text-white/45">{t(s.section)}</p>
             <ul className="space-y-0.5">
               {items.map((i) => (
                 <li key={i.to}>
@@ -98,7 +117,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     }
                   >
                     <i.icon className="size-[17px] shrink-0 opacity-90" />
-                    {t(i.label)}
+                    <span className="flex-1">{i.label}</span>
+                    {i.count && counts && i.count(counts) > 0 && (
+                      <span className="tabular min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] leading-5 font-bold text-white">{i.count(counts)}</span>
+                    )}
                   </NavLink>
                 </li>
               ))}
@@ -119,7 +141,7 @@ export function AdminLayout() {
   useEffect(() => {
     setMobileOpen(false);
   }, [loc.pathname]);
-  const fullBleed = loc.pathname.startsWith('/admin/dispatch');
+  const fullBleed = false;
 
   return (
     <div className="flex h-full">
@@ -129,7 +151,7 @@ export function AdminLayout() {
           <Wordmark light />
         </div>
         <Sidebar />
-        <p className="px-5 py-3 text-[11px] text-white/35">{t('admin.nav.staffConsole')}</p>
+        <p className="px-5 py-3 text-[11px] text-white/35">{t('Staff console')}</p>
       </aside>
 
       {/* Mobile drawer */}
@@ -139,7 +161,7 @@ export function AdminLayout() {
           <aside className="absolute inset-y-0 left-0 flex w-[270px] flex-col bg-brand-ink shadow-pop">
             <div className="flex h-14 items-center justify-between px-4">
               <Wordmark light />
-              <button aria-label={t('admin.nav.closeMenu')} onClick={() => setMobileOpen(false)} className="grid size-8 place-items-center rounded-lg text-white/80 hover:bg-white/10">
+              <button aria-label={t('Close menu')} onClick={() => setMobileOpen(false)} className="grid size-8 place-items-center rounded-lg text-white/80 hover:bg-white/10">
                 <X className="size-5" />
               </button>
             </div>
@@ -150,7 +172,7 @@ export function AdminLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-[1000] flex h-14 shrink-0 items-center gap-3 border-b border-ink-200 bg-white/95 px-3 backdrop-blur sm:px-5">
-          <button aria-label={t('admin.nav.openMenu')} onClick={() => setMobileOpen(true)} className="grid size-9 place-items-center rounded-lg text-ink-600 hover:bg-ink-100 lg:hidden">
+          <button aria-label={t('Open menu')} onClick={() => setMobileOpen(true)} className="grid size-9 place-items-center rounded-lg text-ink-600 hover:bg-ink-100 lg:hidden">
             <Menu className="size-5" />
           </button>
           {can('orders.view') && (
@@ -165,14 +187,14 @@ export function AdminLayout() {
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder={t('admin.nav.searchPlaceholder')}
-                aria-label={t('admin.nav.searchOrders')}
+                placeholder={t('Search order number, customer, phone or TIN…')}
+                aria-label={t('Search orders')}
                 className="h-9 w-full rounded-lg border border-transparent bg-ink-100 pr-3 pl-9 text-sm placeholder:text-ink-400 focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/20 focus:outline-none"
               />
             </form>
           )}
           <div className="ml-auto flex items-center gap-1.5">
-            <LanguageSwitcher />
+            <LanguagePicker compact />
             <NotificationBell allHref="/admin/notifications" />
             <UserMenu />
           </div>

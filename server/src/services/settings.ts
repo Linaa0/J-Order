@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { DEFAULT_SETTINGS, type AllSettings, type SettingsKey } from '@jgo/shared';
+import { DEFAULT_SETTINGS, DELIVERY_AREAS, DELIVERY_WAY_CODES, type AllSettings, type SettingsKey } from '@jgo/shared';
 import { getDb, type Executor } from '../db/client';
 import { companySettings } from '../db/schema';
 import { badRequest } from '../lib/errors';
 import { timeHHMM } from '../lib/validate';
 
-const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour such as #0B3B5C');
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour such as #005499');
 const money = z.string().regex(/^\d+(\.\d{1,2})?$/, 'Enter an amount');
 const day = z.object({ open: timeHHMM, close: timeHHMM, closed: z.boolean() });
 
@@ -25,22 +25,21 @@ export const SETTINGS_SCHEMAS: { [K in SettingsKey]: z.ZodType<AllSettings[K]> }
     timezone: z.string().trim().min(1),
   }),
   branding: z.object({ primaryColor: hex, accentColor: hex, logoPath: z.string().nullable() }),
-  truckCapacities: z
-    .array(z.object({ label: z.string().trim().min(1).max(40), capacityKg: z.number().int().min(100).max(60000) }))
-    .min(1)
-    .max(10)
-    .refine((a) => new Set(a.map((c) => c.capacityKg)).size === a.length, 'Capacities must be unique'),
-  dispatch: z.object({
-    proximityKm: z.number().min(0.1).max(100),
-    maxStopsPerGroup: z.number().int().min(2).max(40),
-    requireSameDate: z.boolean(),
-    requireTimeWindowOverlap: z.boolean(),
-    loadingLimitPercent: z.number().min(50).max(100),
-    averageSpeedKmh: z.number().min(5).max(120),
-    serviceMinutesPerStop: z.number().min(0).max(240),
-    defaultDepartureTime: timeHHMM,
-    useRoadRouting: z.boolean(),
-  }),
+  deliveryWays: z
+    .array(
+      z
+        .object({
+          code: z.enum(DELIVERY_WAY_CODES),
+          label: z.string().trim().min(1).max(40),
+          area: z.enum(DELIVERY_AREAS),
+          minKg: z.number().min(0).max(100000),
+          maxKg: z.number().min(1).max(100000),
+          active: z.boolean(),
+        })
+        .refine((w) => w.minKg < w.maxKg, 'Each delivery way needs a minimum below its maximum'),
+    )
+    .length(DELIVERY_WAY_CODES.length, 'All three delivery ways must be listed')
+    .refine((a) => new Set(a.map((w) => w.code)).size === a.length, 'Each delivery way can only appear once'),
   deliveryFees: z.object({
     mode: z.enum(['NONE', 'FLAT', 'PER_KM']),
     flatFee: money,
@@ -59,9 +58,7 @@ export const SETTINGS_SCHEMAS: { [K in SettingsKey]: z.ZodType<AllSettings[K]> }
   }),
   orders: z.object({
     requireVerifiedCustomer: z.boolean(),
-    requirePaymentBeforeDispatch: z.boolean(),
     maxQuantityPerLine: z.number().int().min(1).max(100000),
-    autoMoveToReview: z.boolean(),
   }),
   inventory: z.object({ defaultLowStockThreshold: z.number().int().min(0).max(100000) }),
 };

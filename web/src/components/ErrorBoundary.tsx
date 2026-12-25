@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { t } from '../i18n';
+import { t } from '../lib/i18n';
 
 interface State {
   error: Error | null;
@@ -27,15 +27,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
     return (
       <div className="grid min-h-[60vh] place-items-center px-4">
         <div className="max-w-md text-center">
-          <p className="text-base font-semibold text-ink-900">{t('errors.screenTitle')}</p>
-          <p className="mt-1 text-sm text-ink-500">{t('errors.screenBody')}</p>
+          <p className="text-base font-semibold text-ink-900">{t('Something went wrong on this screen')}</p>
+          <p className="mt-1 text-sm text-ink-500">{t('The problem has been logged. Reload the page, or go back to the home screen.')}</p>
           <div className="mt-4 flex justify-center gap-2">
-            <button className="focus-ring rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white" onClick={() => window.location.reload()}>
-              {t('errors.reload')}
-            </button>
-            <a href="/" className="focus-ring rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-700">
-              {t('nav.home')}
-            </a>
+            <button className="focus-ring rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white" onClick={() => window.location.reload()}>{t('Reload')}</button>
+            <a href="/" className="focus-ring rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-700">{t('Home')}</a>
           </div>
         </div>
       </div>

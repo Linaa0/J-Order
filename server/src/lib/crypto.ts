@@ -42,7 +42,7 @@ export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('b
 export const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 
 export const PASSWORD_RULES =
-  'Password must be at least 10 characters and include a letter and a number.';
+  'Password must be at least 8 characters and include a letter and a number.';
 export function isStrongPassword(pw: string): boolean {
-  return pw.length >= 10 && pw.length <= 128 && /[A-Za-z]/.test(pw) && /\d/.test(pw);
+  return pw.length >= 8 && pw.length <= 128 && /[A-Za-z]/.test(pw) && /\d/.test(pw);
 }

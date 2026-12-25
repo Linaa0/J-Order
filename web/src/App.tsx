@@ -1,15 +1,14 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import type { Permission } from '@jgo/shared';
-import { homeFor, useAuth } from './lib/auth';
+import { homeFor, justSignedOut, useAuth } from './lib/auth';
 import { Spinner } from './components/ui';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AdminLayout } from './layouts/AdminLayout';
 import { CustomerLayout } from './layouts/CustomerLayout';
-import { DriverLayout } from './layouts/DriverLayout';
 import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './pages/auth/AuthPages';
 import { ChangePasswordGate } from './pages/auth/ChangePassword';
-import { t } from './i18n';
+import { t } from './lib/i18n';
 
 // Customer
 const CustomerDashboard = lazy(() => import('./pages/customer/Dashboard'));
@@ -20,17 +19,15 @@ const CustomerOrderDetail = lazy(() => import('./pages/customer/OrderDetail'));
 const Addresses = lazy(() => import('./pages/customer/Addresses'));
 const Profile = lazy(() => import('./pages/customer/Profile'));
 const Notifications = lazy(() => import('./pages/Notifications'));
+const Landing = lazy(() => import('./pages/Landing'));
 // Staff
-const Overview = lazy(() => import('./pages/admin/Overview'));
+const StaffHome = lazy(() => import('./pages/admin/Home'));
+const SalesDesk = lazy(() => import('./pages/admin/SalesDesk'));
+const FinanceDesk = lazy(() => import('./pages/admin/FinanceDesk'));
+const Store = lazy(() => import('./pages/admin/Store'));
 const AdminOrders = lazy(() => import('./pages/admin/Orders'));
 const NewOrder = lazy(() => import('./pages/admin/NewOrder'));
 const AdminOrderDetail = lazy(() => import('./pages/admin/OrderDetail'));
-const Dispatch = lazy(() => import('./pages/admin/Dispatch'));
-const Groups = lazy(() => import('./pages/admin/Groups'));
-const Deliveries = lazy(() => import('./pages/admin/Deliveries'));
-const DeliveryDetail = lazy(() => import('./pages/admin/DeliveryDetail'));
-const Fleet = lazy(() => import('./pages/admin/Fleet'));
-const Drivers = lazy(() => import('./pages/admin/Drivers'));
 const Customers = lazy(() => import('./pages/admin/Customers'));
 const CustomerDetail = lazy(() => import('./pages/admin/CustomerDetail'));
 const Products = lazy(() => import('./pages/admin/Products'));
@@ -40,9 +37,6 @@ const Reports = lazy(() => import('./pages/admin/Reports'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Settings = lazy(() => import('./pages/admin/Settings'));
 const AuditLog = lazy(() => import('./pages/admin/AuditLog'));
-// Driver
-const DriverTrips = lazy(() => import('./pages/driver/Trips'));
-const DriverTrip = lazy(() => import('./pages/driver/Trip'));
 
 function FullPageSpinner() {
   return (
@@ -52,12 +46,12 @@ function FullPageSpinner() {
   );
 }
 
-function Guard({ kind, children }: { kind: 'customer' | 'staff' | 'driver'; children: ReactNode }) {
+function Guard({ kind, children }: { kind: 'customer' | 'staff'; children: ReactNode }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
   if (loading) return <FullPageSpinner />;
-  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
-  const ok = kind === 'customer' ? user.roleCode === 'CUSTOMER' : kind === 'driver' ? user.roleCode === 'DRIVER' : user.isStaff;
+  if (!user) return <Navigate to={justSignedOut() ? '/' : `/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  const ok = kind === 'customer' ? user.roleCode === 'CUSTOMER' : user.isStaff;
   if (!ok) return <Navigate to={homeFor(user)} replace />;
   if (user.mustChangePassword) return <ChangePasswordGate />;
   return <>{children}</>;
@@ -71,8 +65,8 @@ function Need({ perm, children }: { perm: Permission | Permission[]; children: R
     return (
       <div className="grid min-h-[40vh] place-items-center text-center">
         <div>
-          <p className="text-sm font-semibold text-ink-800">{t('errors.noAccessTitle')}</p>
-          <p className="mt-1 text-sm text-ink-500">{t('errors.noAccessBody')}</p>
+          <p className="text-sm font-semibold text-ink-800">{t('You do not have access to this page')}</p>
+          <p className="mt-1 text-sm text-ink-500">{t('Ask the administrator if you need it.')}</p>
         </div>
       </div>
     );
@@ -83,6 +77,8 @@ function Need({ perm, children }: { perm: Permission | Permission[]; children: R
 function Home() {
   const { user, loading } = useAuth();
   if (loading) return <FullPageSpinner />;
+  // Visitors see the public shop front; signed-in users go to their own area.
+  if (!user) return <Landing />;
   return <Navigate to={homeFor(user)} replace />;
 }
 
@@ -111,16 +107,13 @@ export function App() {
         </Route>
 
         <Route path="/admin" element={<Guard kind="staff"><AdminLayout /></Guard>}>
-          <Route index element={<Need perm="reports.view"><Overview /></Need>} />
+          <Route index element={<StaffHome />} />
+          <Route path="sales" element={<Need perm={['orders.accept', 'orders.problems']}><SalesDesk /></Need>} />
+          <Route path="finance" element={<Need perm="payments.verify"><FinanceDesk /></Need>} />
+          <Route path="store" element={<Need perm={['store.handover', 'orders.view']}><Store /></Need>} />
           <Route path="orders" element={<Need perm="orders.view"><AdminOrders /></Need>} />
           <Route path="orders/new" element={<Need perm="orders.create"><NewOrder /></Need>} />
           <Route path="orders/:id" element={<Need perm="orders.view"><AdminOrderDetail /></Need>} />
-          <Route path="dispatch" element={<Need perm="dispatch.view"><Dispatch /></Need>} />
-          <Route path="groups" element={<Need perm="dispatch.view"><Groups /></Need>} />
-          <Route path="deliveries" element={<Need perm="dispatch.view"><Deliveries /></Need>} />
-          <Route path="deliveries/:id" element={<Need perm="dispatch.view"><DeliveryDetail /></Need>} />
-          <Route path="fleet" element={<Need perm={['fleet.view', 'dispatch.view']}><Fleet /></Need>} />
-          <Route path="drivers" element={<Need perm={['drivers.view', 'dispatch.view']}><Drivers /></Need>} />
           <Route path="customers" element={<Need perm="customers.view"><Customers /></Need>} />
           <Route path="customers/:id" element={<Need perm="customers.view"><CustomerDetail /></Need>} />
           <Route path="products" element={<Need perm="products.manage"><Products /></Need>} />
@@ -131,12 +124,6 @@ export function App() {
           <Route path="users" element={<Need perm="users.manage"><Users /></Need>} />
           <Route path="settings" element={<Need perm={['settings.manage', 'branches.manage']}><Settings /></Need>} />
           <Route path="audit" element={<Need perm="audit.view"><AuditLog /></Need>} />
-        </Route>
-
-        <Route path="/driver" element={<Guard kind="driver"><DriverLayout /></Guard>}>
-          <Route index element={<DriverTrips />} />
-          <Route path="trips/:id" element={<DriverTrip />} />
-          <Route path="notifications" element={<Notifications />} />
         </Route>
 
         <Route path="*" element={<Home />} />
